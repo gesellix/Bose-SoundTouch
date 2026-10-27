@@ -42,6 +42,10 @@ export function CatalogPicker({ deviceId, physicalId, epoch, slot, presets, sour
         api.catalog()
             .then(res => {
                 if (cancelled) return;
+                if (res?.success !== true) {
+                    setState({ status: 'error' });
+                    return;
+                }
 
                 const data = res?.data ?? {};
 
@@ -254,21 +258,15 @@ export function CatalogPicker({ deviceId, physicalId, epoch, slot, presets, sour
             ${state.status === 'loading' && html`<p class="catalog-picker-note">Loading…</p>`}
 
             ${state.status === 'error' && html`
-                <p class="catalog-picker-note error">The catalog could not be loaded.</p>
+                <p class="catalog-picker-note error" role="alert">The catalog could not be loaded.</p>
             `}
 
             ${state.status === 'unavailable' && html`
-                <p class="catalog-picker-note">
-                    This player has no catalog behind it. It is kept by the AfterTouch
-                    service, and can be switched off with the <code>catalog_size</code> setting.
-                </p>
+                <p class="catalog-picker-note">This player has no catalog available.</p>
             `}
 
             ${state.status === 'ready' && (state.entries ?? []).length === 0 && html`
-                <p class="catalog-picker-note">
-                    Nothing seen yet. Presets and anything that plays are filed here as
-                    they happen, and stay available once a slot is cleared.
-                </p>
+                <p class="catalog-picker-note">There are no catalog entries yet.</p>
             `}
 
             ${error && html`<p class="catalog-picker-note error" role="alert">${error}</p>`}

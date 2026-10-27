@@ -86,6 +86,10 @@ func main() {
 		Usage: "LAN web player for controlling Bose SoundTouch devices",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
+				Name: "catalog-file", Usage: "Optional read-only curated catalog JSON file",
+				EnvVars: []string{"PLAYER_CATALOG_FILE"},
+			},
+			&cli.StringFlag{
 				Name:    "data-dir",
 				Usage:   "Enable Saved and store its library in this directory. Use a separate directory for each running instance",
 				EnvVars: []string{"DATA_DIR"},
@@ -160,6 +164,7 @@ func main() {
 				webApp.Saved = saved.NewFileStore(filepath.Join(dataDir, "saved.json"))
 			}
 
+			webApp.SetCatalogFile(c.String("catalog-file"))
 			webApp.Version = version
 			webApp.Commit = commit
 			webApp.Date = date

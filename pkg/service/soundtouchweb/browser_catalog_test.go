@@ -5,8 +5,10 @@ package soundtouchweb
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -248,6 +250,40 @@ func TestCatalogPickerSaysWhenThereIsNoCatalog(t *testing.T) {
 
 	if !strings.Contains(note, "no catalog") {
 		t.Errorf("expected the picker to say there is no catalog, got %q", note)
+	}
+}
+
+func TestCatalogPickerDistinguishesEmptyConfiguredFileFromError(t *testing.T) {
+	const fixture = `
+import { h, render } from 'preact';
+import { CatalogPicker } from '/app/static/js/components/CatalogPicker.js';
+render(h(CatalogPicker, { deviceId: 'speaker', physicalId: 'SPEAKER', epoch: 1, slot: 2 }),
+    document.getElementById('fixture'));
+`
+
+	for _, test := range []struct {
+		name, body, selector, message string
+	}{
+		{"empty", `{"version":1,"entries":[]}`, ".catalog-picker-note", "There are no catalog entries yet."},
+		{"invalid", `{"version":1,"entries":`, `.catalog-picker-note[role="alert"]`, "The catalog could not be loaded."},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "catalog.json")
+			writeCatalogFile(t, path, test.body)
+			app := NewWebApp()
+			app.SetCatalogFile(path)
+			server := newPlayerFixtureServer(t, fixture, func(r chi.Router) {
+				r.Get("/api/control/catalog", app.HandleCatalog)
+			})
+
+			ctx := newHeadlessChromeContext(t)
+			if err := chromedp.Do(ctx,
+				navigateFixture(server.URL+"/fixture"),
+				chromedp.Poll[chromedp.Void](fmt.Sprintf("document.querySelector(%q)?.textContent.trim() === %q", test.selector, test.message)),
+			); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
