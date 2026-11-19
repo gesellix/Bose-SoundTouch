@@ -30,10 +30,7 @@ that is not the case yet, see [Getting Started](GETTING-STARTED.md).
 4. Press the **★** at the top right of the now-playing card, then pick a slot
    from **1 2 3 4 5 6**.
 
-The star turns gold once the current content is saved in a slot, and its
-tooltip names which one. An empty preset tile reads **Save current here** and
-saves to that slot when you click it, which is quicker when you already know
-where you want it.
+The star turns gold once the current content is saved in a slot, and its tooltip names which one. You can also hold a preset tile to see whether it will save, replace, or move the current content. If the destination is occupied, the preview names what it would replace. Release after the progress bar fills to proceed. Release early, move away, or scroll to cancel. The player asks for confirmation if the preview did not fit, the preset bank changed, or several slots could be the move's source.
 
 Press the matching button on the speaker. It should start playing within a few
 seconds.
@@ -76,9 +73,7 @@ source, and a name. Two consequences worth knowing:
 
 ## Change a slot without playing anything
 
-The **✎** next to each preset tile opens the slot editor. It lists what
-AfterTouch has seen this household play or store, so filling a slot is picking
-from that list rather than finding the station again first.
+Select **Edit** below the presets and choose a slot, or tap an empty tile to open its editor. The editor lists what AfterTouch has seen this household play or store. While something is playing, **Save current here** is also available in the editor.
 
 From the editor you can:
 

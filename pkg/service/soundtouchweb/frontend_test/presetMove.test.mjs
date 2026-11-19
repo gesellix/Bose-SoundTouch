@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { movePreset, verifyPresetEdit } from '../static/js/presetMove.mjs';
+import { movePreset, previewGridSave, saveGridPreset, verifyPresetEdit } from '../static/js/presetMove.mjs';
 
 const source = { Source: 'TUNEIN', Location: 's12345', ItemName: 'WDR 2' };
 const preset = (ID, ContentItem = source) => ({ ID, ContentItem });
@@ -235,4 +235,54 @@ test('a first read failing for another reason is not retried', async () => {
     conflictFirst(options, calls, 1, 502);
     await assert.rejects(movePreset(options), /newer preset bank/);
     assert.deepEqual(calls, ['conflict']);
+});
+
+const replacement = preset(3, { ...source, Location: 's98765', ItemName: 'Other station' });
+const preview = (...presets) => previewGridSave(3, source, { Preset: presets }).bank;
+
+test('release retries the initial conflict and verifies a firmware move without clearing again', async () => {
+    const bank = [preset(1), replacement];
+    const { options, calls } = setup({ before: bank, afterStore: [preset(3)] });
+    conflictFirst(options, calls);
+    const result = await saveGridPreset({ ...options, slot: 3, content: source, previewBank: preview(...bank) });
+    assert.deepEqual(result, { movedFrom: 1, notice: null });
+    assert.deepEqual(calls, ['conflict', 'read', 'read', 'write 3', 'read']);
+});
+
+test('a released hold clears the intended source only after the destination is verified', async () => {
+    const bank = [preset(1), replacement];
+    const { options, calls } = setup({ before: bank, afterStore: [preset(1), preset(3)], afterDelete: [preset(3)] });
+    const result = await saveGridPreset({ ...options, slot: 3, content: source, previewBank: preview(...bank) });
+    assert.deepEqual(result, { movedFrom: 1, notice: null });
+    assert.deepEqual(calls, ['read', 'read', 'write 3', 'read', 'clear 1', 'read']);
+});
+
+test('a mismatched preview requires another authorization and makes no write', async () => {
+    const { options, calls } = setup({ before: [preset(2), replacement] });
+    const result = await saveGridPreset({ ...options, slot: 3, content: source, previewBank: preview(preset(1)) });
+    assert.deepEqual(result.confirmation.duplicates, [2]);
+    assert.equal(result.confirmation.bank[3].itemName, 'Other station');
+    assert.deepEqual(calls, ['read']);
+});
+
+test('several matching source slots require a choice and never clear another slot explicitly', async () => {
+    const bank = [preset(1), preset(2)];
+    const { options, calls } = setup({ before: bank, afterStore: [...bank, preset(3)], afterDelete: [preset(1), preset(3)] });
+    const request = { ...options, slot: 3, content: source };
+    const { confirmation } = await saveGridPreset({ ...request, previewBank: preview(...bank) });
+    assert.deepEqual(confirmation.duplicates, [1, 2]);
+    assert.deepEqual(calls, ['read']);
+    const result = await saveGridPreset({ ...request, approvedBank: confirmation.bank, from: 2 });
+    assert.equal(result.movedFrom, 2);
+    assert.match(result.notice, /Preset 1 also holds/);
+    assert.deepEqual(calls, ['read', 'read', 'write 3', 'read', 'clear 2', 'read']);
+});
+
+test('an unrelated replacement in a duplicate slot blocks explicit source clear', async () => {
+    const bank = [preset(1), preset(2)];
+    const unrelated = preset(2, { ...source, Location: 's98765' });
+    const { options, calls } = setup({ before: bank, afterStore: [preset(1), unrelated, preset(3)] });
+    await assert.rejects(saveGridPreset({ ...options, slot: 3, content: source, approvedBank: preview(...bank), from: 1 }),
+        /did not clear the original slot/);
+    assert.deepEqual(calls, ['read', 'write 3', 'read', 'read', 'read']);
 });

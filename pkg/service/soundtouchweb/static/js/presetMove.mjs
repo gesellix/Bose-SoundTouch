@@ -180,29 +180,82 @@ export async function movePreset({ from, to, source, destination, isCurrent, ...
             !samePreset(presetContent(destination), before[to])) {
             throw new Error('The source or destination preset changed. Reopen the editor before moving it.');
         }
-        const needsWrite = !samePreset(item, before[to], true);
-        // A third slot with the same content may be emptied by the store. The
-        // original slot is only cleared once the destination holds the item,
-        // so warning instead of refusing never leaves the content nowhere.
-        const duplicates = needsWrite ? duplicateSlots(item, before, from, to) : [];
-        const unchanged = (reference, bank, slot) => duplicates.includes(slot) || samePreset(reference[slot], bank[slot]);
-        const saveError = needsWrite ? await write(to, item) : null;
-        const saved = await waitForBank(bank => samePreset(item, bank[to], true) &&
-            before.every((_, slot) => slot === to || unchanged(before, bank, slot) || (slot === from && !bank[slot])));
-        if (!saved || !isCurrent()) throw unverified('Move unverified. The player did not clear the original slot. Check both presets.', saveError);
-        if (!saved[from]) return { notice: duplicateNotice(item, duplicates, saved) };
+        return moveInBank({ before, from, to, item, isCurrent, waitForBank, write });
+    });
+}
 
-        let clearError;
-        try {
-            clearError = await write(from, null);
-        } catch (error) {
-            throw unverified('The destination was saved, but clearing the original slot was rejected. Check both presets.', error);
+async function moveInBank({ before, from, to, item, isCurrent, waitForBank, write }) {
+    const needsWrite = !samePreset(item, before[to], true);
+    // The store can empty other copies. A different item appearing in any
+    // of those slots is a concurrent change, not firmware deduplication.
+    const duplicates = needsWrite ? duplicateSlots(item, before, from, to) : [];
+    const unchanged = (reference, bank, slot) => samePreset(reference[slot], bank[slot]) ||
+        (duplicates.includes(slot) && reference[slot] && !bank[slot]);
+    const saveError = needsWrite ? await write(to, item) : null;
+    const saved = await waitForBank(bank => samePreset(item, bank[to], true) &&
+        before.every((_, slot) => slot === to || unchanged(before, bank, slot) || (slot === from && !bank[slot])));
+    if (!saved || !isCurrent()) throw unverified('Move unverified. The player did not clear the original slot. Check both presets.', saveError);
+    if (!saved[from]) return { notice: duplicateNotice(item, duplicates, saved) };
+
+    let clearError;
+    try {
+        clearError = await write(from, null);
+    } catch (error) {
+        throw unverified('The destination was saved, but clearing the original slot was rejected. Check both presets.', error);
+    }
+    const cleared = await waitForBank(bank => !bank[from] && saved.every((_, slot) => slot === from || unchanged(saved, bank, slot)));
+    if (!cleared) {
+        throw unverified('The destination was saved, but clearing the original slot is unverified. Check both presets.', clearError);
+    }
+    return { notice: duplicateNotice(item, duplicates, cleared) };
+}
+
+function gridSavePlan(slot, item, bank) {
+    return { bank, duplicates: duplicateSlots(item, bank, slot), alreadySaved: samePreset(item, bank[slot], true) };
+}
+
+// The gesture previews cached status. A fresh, checked bank still gates writes.
+export function previewGridSave(slot, content, presets) {
+    if (!presets) return null;
+    try {
+        return gridSavePlan(slot, presetContent(content), presetBank(presets));
+    } catch (_) {
+        return null;
+    }
+}
+
+export async function saveGridPreset({ slot, content, previewBank, approvedBank, from, ...target }) {
+    const item = presetContent(content);
+    if (!validSlot(slot) || !item?.source || !item.location) {
+        throw new Error('Choose content and a valid preset slot.');
+    }
+    const matches = (bank, expected) => expected && bank.every((entry, index) => samePreset(entry, expected[index]));
+    return editBank(target, async ({ readFirstBank, waitForBank, write }) => {
+        let before = await readFirstBank();
+        const plan = gridSavePlan(slot, item, before);
+        if (plan.alreadySaved) return { alreadySaved: true };
+        if (approvedBank) {
+            if (!matches(before, approvedBank)) return { confirmation: plan };
+        } else {
+            if (!matches(before, previewBank) || plan.duplicates.length > 1) return { confirmation: plan };
+            const latest = await readFirstBank();
+            if (!matches(latest, before)) return { confirmation: gridSavePlan(slot, item, latest) };
+            before = latest;
         }
-        const cleared = await waitForBank(bank => !bank[from] && saved.every((_, slot) => slot === from || unchanged(saved, bank, slot)));
-        if (!cleared) {
-            throw unverified('The destination was saved, but clearing the original slot is unverified. Check both presets.', clearError);
+
+        if (plan.duplicates.length) {
+            const source = from ?? (plan.duplicates.length === 1 ? plan.duplicates[0] : null);
+            if (!plan.duplicates.includes(source)) return { confirmation: plan };
+            const result = await moveInBank({ before, from: source, to: slot, item: before[source],
+                isCurrent: target.isCurrent, waitForBank, write });
+            return { movedFrom: source, notice: result.notice };
         }
-        return { notice: duplicateNotice(item, duplicates, cleared) };
+
+        const writeError = await write(slot, item);
+        const confirmed = await waitForBank(bank => samePreset(item, bank[slot], true) &&
+            before.every((entry, index) => index === slot || samePreset(entry, bank[index])));
+        if (!confirmed) throw unverified('Preset change unverified. Check the speaker before trying again.', writeError);
+        return {};
     });
 }
 
