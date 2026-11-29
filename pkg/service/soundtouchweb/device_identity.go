@@ -127,6 +127,13 @@ func (app *WebApp) yieldsToConfiguredHostname(candidate DeviceEntry) bool {
 	}
 
 	yield := false
+	moved := false
+
+	defer func() {
+		if moved {
+			app.BroadcastDeviceList()
+		}
+	}()
 
 	for _, entry := range app.DeviceSnapshot() {
 		if entry.Device == nil || entry.Device.Client == nil || !prefersDeviceHostname(entry, candidate) {
@@ -142,6 +149,16 @@ func (app *WebApp) yieldsToConfiguredHostname(candidate DeviceEntry) bool {
 		switch {
 		case err == nil && live != nil && strings.TrimSpace(live.DeviceID) == deviceID:
 			entry.Device.ResetHostnameFailures()
+
+			// The hostname entry's address dates from its registration. After a
+			// DHCP change the discovered entry carries the new one, and stereo
+			// pairing and zones name the speaker by it (deviceIPAddress).
+			if entry.Device.UpdateIPAddress(info.IPAddress) {
+				log.Printf("Device %s at %s now has address %s",
+					sanitizeLog(deviceID), sanitizeLog(entry.ID), sanitizeLog(info.IPAddress))
+
+				moved = true
+			}
 
 			yield = true
 		case err == nil && live != nil:

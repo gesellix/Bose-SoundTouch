@@ -361,3 +361,33 @@ func TestRetireStaleAliasesRemovesDeadAddressNextToConfiguredHostname(t *testing
 		}
 	}
 }
+
+// After a DHCP change the hostname entry must name the speaker by its new
+// address: stereo pairing and zone membership send it to other speakers.
+func TestConfiguredHostnameTakesAddressFromDiscoveredAlias(t *testing.T) {
+	speaker := newFakeSpeaker(t, "DEVICEID01")
+	speaker.ipAddress.Store("192.0.2.10")
+	hostname := speakerHostname(t, speaker)
+	app := NewWebApp()
+	cleanupRegistry(t, app)
+	preferred := app.addDeviceByHost(context.Background(), hostname, 8090, "manual")
+	if preferred == nil {
+		t.Fatal("manual hostname was not registered")
+	}
+	if got, err := deviceIPAddress(hostname, preferred); err != nil || got != "192.0.2.10" {
+		t.Fatalf("address before the lease change = %q, %v", got, err)
+	}
+
+	speaker.ipAddress.Store("192.0.2.20")
+	app.AddDeviceByHost(speaker.host, 8090, "discovered")
+
+	if got, err := deviceIPAddress(hostname, preferred); err != nil || got != "192.0.2.20" {
+		t.Errorf("address after the lease change = %q, %v, want 192.0.2.20", got, err)
+	}
+	if got, ok := app.deviceByStereoPairIPAddress("192.0.2.20"); !ok || got != preferred {
+		t.Error("stereo pair lookup does not find the speaker by its new address")
+	}
+	if got := app.DeviceCount(); got != 1 {
+		t.Errorf("device count = %d, want 1", got)
+	}
+}

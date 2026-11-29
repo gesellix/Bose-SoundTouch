@@ -49,13 +49,15 @@ type DeviceConnection struct {
 	// CurrentWebSocket and SetWebSocket.
 	WebSocket *client.WebSocketClient
 	// DeviceInfo is the immutable discovery snapshot. Use Info for player-facing
-	// output so later nameUpdated events are reflected without racing readers.
+	// output so later nameUpdated events and address updates (UpdateIPAddress)
+	// are reflected without racing readers.
 	DeviceInfo *models.DeviceInfo
 	LastSeen   time.Time
 
 	discoverySource  atomic.Pointer[string]
 	hostnameFailures atomic.Int32
 	deviceName       atomic.Pointer[string]
+	ipAddress        atomic.Pointer[string]
 	status           atomic.Pointer[DeviceStatus]
 
 	// epoch stamps every status this connection publishes. See nextStatusEpoch.
@@ -357,21 +359,49 @@ func (c *DeviceConnection) ApplyNameEvent(name string) {
 	c.storeDeviceName(name)
 }
 
-// Info returns a read-only metadata snapshot with the latest device name.
+// Info returns a read-only metadata snapshot with the latest device name and
+// IP address.
 func (c *DeviceConnection) Info() *models.DeviceInfo {
 	if c.DeviceInfo == nil {
 		return nil
 	}
 
 	name := c.deviceName.Load()
-	if name == nil || *name == c.DeviceInfo.Name {
+	renamed := name != nil && *name != c.DeviceInfo.Name
+
+	address := c.ipAddress.Load()
+	moved := address != nil && *address != c.DeviceInfo.IPAddress
+
+	if !renamed && !moved {
 		return c.DeviceInfo
 	}
 
 	info := *c.DeviceInfo
-	info.Name = *name
+	if renamed {
+		info.Name = *name
+	}
+
+	if moved {
+		info.IPAddress = *address
+	}
 
 	return &info
+}
+
+// UpdateIPAddress records the numeric address the speaker answers at now, for
+// a connection registered under a hostname whose DHCP lease changed. It
+// reports whether the address changed.
+func (c *DeviceConnection) UpdateIPAddress(address string) bool {
+	if c.DeviceInfo == nil || address == "" {
+		return false
+	}
+
+	previous := c.DeviceInfo.IPAddress
+	if old := c.ipAddress.Swap(&address); old != nil {
+		previous = *old
+	}
+
+	return previous != address
 }
 
 // Status returns a snapshot of the current device status. The returned
