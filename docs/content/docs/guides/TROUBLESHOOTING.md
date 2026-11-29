@@ -339,10 +339,13 @@ soundtouch-player --devices speaker.local
 
 The player prefers a reachable, manually configured hostname over a discovered
 IP address reporting the same device ID, including when the IP was discovered
-first. Later discovery sweeps keep that hostname. Addresses you explicitly
-configure are preserved; unrelated speakers are unaffected. If the hostname
-stops answering as the same speaker, a newly discovered, working IP can replace
-it.
+first. Later discovery sweeps keep that hostname while it answers, and update
+the IP address shown for it when the speaker's address changes. Addresses you
+explicitly configure are preserved while they answer; unrelated speakers are
+unaffected. If the hostname answers as a different speaker, a newly discovered,
+working IP replaces it right away; if it does not answer at all, only after
+three discovery sweeps in a row. The hostname comes back on the next sweep
+that reaches it.
 
 A DHCP reservation in your router is another way to keep the speaker's address
 stable, especially if `.local` names do not resolve on your network. This does
