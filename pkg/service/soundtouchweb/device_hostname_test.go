@@ -362,6 +362,36 @@ func TestRetireStaleAliasesRemovesDeadAddressNextToConfiguredHostname(t *testing
 	}
 }
 
+// A promotion whose probe failed is tried again on the next sweep that lists
+// the hostname; recording the manual source must not use the only attempt.
+func TestConfiguredHostnamePromotionRetriesAfterFailedProbe(t *testing.T) {
+	named := newFakeSpeaker(t, "DEVICEID01")
+	numeric := newFakeSpeaker(t, "DEVICEID01")
+	hostname := speakerHostname(t, named)
+	app := NewWebApp()
+	cleanupRegistry(t, app)
+	preferred := app.addDeviceByHost(context.Background(), hostname, 8090, "discovered")
+	app.AddDeviceByHost(numeric.host, 8090, "discovered")
+	if got := app.DeviceCount(); got != 2 {
+		t.Fatalf("device count = %d before promotion, want 2", got)
+	}
+
+	named.deviceID.Store("")
+	app.AddDeviceByHost(hostname, 8090, "manual")
+	if _, ok := app.GetDevice(numeric.host); !ok {
+		t.Fatal("promotion retired the working address although the hostname did not answer")
+	}
+
+	named.deviceID.Store("DEVICEID01")
+	app.AddDeviceByHost(hostname, 8090, "manual")
+	if _, ok := app.GetDevice(numeric.host); ok {
+		t.Error("discovered address stays registered after the hostname answered again")
+	}
+	if got, _ := app.GetDevice(hostname); got != preferred {
+		t.Error("promotion must retain the hostname connection")
+	}
+}
+
 // After a DHCP change the hostname entry must name the speaker by its new
 // address: stereo pairing and zone membership send it to other speakers.
 func TestConfiguredHostnameTakesAddressFromDiscoveredAlias(t *testing.T) {
