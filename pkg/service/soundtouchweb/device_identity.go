@@ -64,7 +64,11 @@ func (app *WebApp) retireStaleAliases(host string, conn *webtypes.DeviceConnecti
 			defer wg.Done()
 
 			live, err := entry.Device.Client.GetDeviceInfo()
+
 			stale[i] = err != nil || live == nil || strings.TrimSpace(live.DeviceID) != deviceID
+			if !stale[i] {
+				entry.Device.ResetHostnameFailures()
+			}
 		}()
 	}
 
@@ -90,6 +94,72 @@ func (app *WebApp) retireStaleAliases(host string, conn *webtypes.DeviceConnecti
 	if retired {
 		app.BroadcastDeviceList()
 	}
+}
+
+// hostnameFailureThreshold is how many discovery sweeps in a row a manually
+// configured hostname may fail to answer before a discovered numeric address
+// of the same speaker is registered next to it (and then replaces it, see
+// retireStaleAliases). A single failed .local lookup or /info timeout must not
+// undo the user's choice.
+const hostnameFailureThreshold = 3
+
+// yieldsToConfiguredHostname reports whether candidate, a discovered address
+// that answered /info but is not registered yet, must stay unregistered
+// because a manually configured hostname already holds the same speaker.
+//
+// Deciding this before AddDevice keeps a sweep from registering the address
+// only for retireStaleAliases to retire it again: without it every sweep built
+// a client, broadcast the device list, logged a retirement and briefly showed
+// two entries with one DeviceID.
+//
+// The hostname is asked for /info: its cached connectivity is only refreshed
+// while a browser watches. A hostname that answers as another speaker is not
+// a transient failure and does not hold the address back.
+func (app *WebApp) yieldsToConfiguredHostname(candidate DeviceEntry) bool {
+	info := candidate.Device.Info()
+	if info == nil {
+		return false
+	}
+
+	deviceID := strings.TrimSpace(info.DeviceID)
+	if deviceID == "" {
+		return false
+	}
+
+	yield := false
+
+	for _, entry := range app.DeviceSnapshot() {
+		if entry.Device == nil || entry.Device.Client == nil || !prefersDeviceHostname(entry, candidate) {
+			continue
+		}
+
+		if other := entry.Device.Info(); other == nil || strings.TrimSpace(other.DeviceID) != deviceID {
+			continue
+		}
+
+		live, err := entry.Device.Client.GetDeviceInfo()
+
+		switch {
+		case err == nil && live != nil && strings.TrimSpace(live.DeviceID) == deviceID:
+			entry.Device.ResetHostnameFailures()
+
+			yield = true
+		case err == nil && live != nil:
+			// The name now leads to another speaker; retireStaleAliases
+			// retires it once candidate is registered.
+		default:
+			failures := entry.Device.RecordHostnameFailure()
+			if failures < hostnameFailureThreshold {
+				log.Printf("Keeping %s for device %s over discovered %s: no answer in %d of %d sweeps: %v",
+					sanitizeLog(entry.ID), sanitizeLog(deviceID), sanitizeLog(candidate.ID),
+					failures, hostnameFailureThreshold, err)
+
+				yield = true
+			}
+		}
+	}
+
+	return yield
 }
 
 func (app *WebApp) promoteManualDevice(host, source string) {

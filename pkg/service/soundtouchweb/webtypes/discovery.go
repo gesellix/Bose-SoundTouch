@@ -25,3 +25,14 @@ func (c *DeviceConnection) DiscoverySource() string {
 
 	return ""
 }
+
+// RecordHostnameFailure counts one more sweep in a row in which this
+// connection's configured hostname did not answer, and returns the count.
+func (c *DeviceConnection) RecordHostnameFailure() int {
+	return int(c.hostnameFailures.Add(1))
+}
+
+// ResetHostnameFailures records that the configured hostname answered again.
+func (c *DeviceConnection) ResetHostnameFailures() {
+	c.hostnameFailures.Store(0)
+}

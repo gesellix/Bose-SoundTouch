@@ -2,8 +2,10 @@ package soundtouchweb
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gesellix/bose-soundtouch/pkg/service/soundtouchweb/webtypes"
@@ -155,7 +157,15 @@ func TestConfiguredHostnameFallsBackWhenItStopsAnsweringAsSpeaker(t *testing.T) 
 			cleanupRegistry(t, app)
 			old := app.addDeviceByHost(context.Background(), hostname, 8090, "manual")
 			named.deviceID.Store(identity)
-			app.AddDeviceByHost(numeric.host, 8090, "discovered")
+			// A hostname that answers as another speaker is replaced at once;
+			// one that does not answer only after several sweeps.
+			sweeps := 1
+			if identity == "" {
+				sweeps = hostnameFailureThreshold
+			}
+			for range sweeps {
+				app.AddDeviceByHost(numeric.host, 8090, "discovered")
+			}
 			if got := app.DeviceCount(); got != 1 {
 				t.Errorf("device count = %d, want 1", got)
 			}
@@ -198,5 +208,91 @@ func TestConfiguredHostnameWinsConcurrentRegistration(t *testing.T) {
 	}
 	if _, ok := app.GetDevice(hostname); !ok {
 		t.Error("manual hostname lost concurrent reconciliation")
+	}
+}
+
+// A discovered address of a speaker that is configured by a hostname must not
+// be registered at all while the hostname answers. Registering it and retiring
+// it again showed two entries with one DeviceID on every sweep.
+func TestDiscoveredAliasOfConfiguredHostnameIsNotRegistered(t *testing.T) {
+	named := newFakeSpeaker(t, "DEVICEID01")
+	numeric := newFakeSpeaker(t, "DEVICEID01")
+	hostname := speakerHostname(t, named)
+	app := NewWebApp()
+	cleanupRegistry(t, app)
+	preferred := app.addDeviceByHost(context.Background(), hostname, 8090, "manual")
+	if preferred == nil {
+		t.Fatal("manual hostname was not registered")
+	}
+
+	var duplicate atomic.Bool
+	hook := func() {
+		if app.DeviceCount() > 1 {
+			duplicate.Store(true)
+		}
+	}
+	named.onInfo.Store(&hook)
+
+	for range 3 {
+		app.AddDeviceByHost(numeric.host, 8090, "discovered")
+	}
+
+	if duplicate.Load() {
+		t.Error("discovered address was registered next to the configured hostname")
+	}
+	if got, _ := app.GetDevice(hostname); got != preferred || app.DeviceCount() != 1 {
+		t.Errorf("registry = %v, want only %q", app.DeviceSnapshot(), hostname)
+	}
+}
+
+// A configured hostname keeps its place over a discovered address until it
+// failed hostnameFailureThreshold sweeps in a row.
+func TestConfiguredHostnameToleratesFailedSweeps(t *testing.T) {
+	named := newFakeSpeaker(t, "DEVICEID01")
+	numeric := newFakeSpeaker(t, "DEVICEID01")
+	hostname := speakerHostname(t, named)
+	app := NewWebApp()
+	cleanupRegistry(t, app)
+	preferred := app.addDeviceByHost(context.Background(), hostname, 8090, "manual")
+	if preferred == nil {
+		t.Fatal("manual hostname was not registered")
+	}
+
+	sweep := func() { app.AddDeviceByHost(numeric.host, 8090, "discovered") }
+	kept := func(when string) {
+		t.Helper()
+		if _, ok := app.GetDevice(numeric.host); ok {
+			t.Fatalf("%s: discovered address registered next to the configured hostname", when)
+		}
+		if got, _ := app.GetDevice(hostname); got != preferred {
+			t.Fatalf("%s: configured hostname was replaced", when)
+		}
+	}
+
+	named.deviceID.Store("")
+	for i := 1; i < hostnameFailureThreshold; i++ {
+		sweep()
+		kept(fmt.Sprintf("failed sweep %d", i))
+	}
+
+	// An answer starts the count again.
+	named.deviceID.Store("DEVICEID01")
+	sweep()
+	kept("answering sweep")
+
+	named.deviceID.Store("")
+	for i := 1; i < hostnameFailureThreshold; i++ {
+		sweep()
+		kept(fmt.Sprintf("failed sweep %d after an answer", i))
+	}
+
+	sweep()
+	if _, ok := app.GetDevice(numeric.host); !ok {
+		t.Fatalf("discovered address was not registered after %d failed sweeps", hostnameFailureThreshold)
+	}
+	select {
+	case <-preferred.Done():
+	default:
+		t.Error("hostname that stopped answering was not retired")
 	}
 }

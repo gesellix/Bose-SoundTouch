@@ -100,6 +100,11 @@ func (app *WebApp) addDeviceByHost(
 
 	conn := webtypes.NewDeviceConnection(c, info)
 	conn.RecordDiscoverySource(source)
+
+	if app.yieldsToConfiguredHostname(DeviceEntry{ID: host, Device: conn}) {
+		return nil
+	}
+
 	conn.MarkHTTPSuccess(time.Now())
 
 	if !app.AddDevice(host, conn) {
