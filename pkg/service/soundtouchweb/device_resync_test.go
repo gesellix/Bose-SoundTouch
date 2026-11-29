@@ -54,6 +54,7 @@ func TestRequestDeviceResyncReturnsBeforeSlowProbe(t *testing.T) {
 	host := infoSpeaker(t, release, nil)
 
 	app := NewWebApp()
+	cleanupRegistry(t, app)
 	app.ExtraDeviceHosts = func() ([]string, error) { return []string{host}, nil }
 
 	start := time.Now()
@@ -75,8 +76,6 @@ func TestRequestDeviceResyncReturnsBeforeSlowProbe(t *testing.T) {
 	if _, ok := app.GetDevice(host); !ok {
 		t.Fatalf("host %s was not registered by the background pass", host)
 	}
-
-	time.Sleep(50 * time.Millisecond) // let the registration's status goroutines finish
 }
 
 // A burst of changes while a pass runs costs one follow-up pass, not one per
@@ -91,6 +90,7 @@ func TestRequestDeviceResyncCoalescesBurst(t *testing.T) {
 	var hostReads atomic.Int32
 
 	app := NewWebApp()
+	cleanupRegistry(t, app)
 	app.ExtraDeviceHosts = func() ([]string, error) {
 		hostReads.Add(1)
 		return []string{host}, nil
@@ -120,8 +120,6 @@ func TestRequestDeviceResyncCoalescesBurst(t *testing.T) {
 	if got := hostReads.Load(); got != 4 {
 		t.Fatalf("host set read %d times, want 4 (two passes: the first and one coalesced follow-up)", got)
 	}
-
-	time.Sleep(50 * time.Millisecond)
 }
 
 // A device removed from the service while its probe runs is pruned by the
@@ -136,6 +134,7 @@ func TestSeedExtraDevicesPrunesHostRemovedDuringProbe(t *testing.T) {
 	var removed atomic.Bool
 
 	app := NewWebApp()
+	cleanupRegistry(t, app)
 	app.ExtraDeviceHosts = func() ([]string, error) {
 		if removed.Load() {
 			return nil, nil
@@ -158,8 +157,6 @@ func TestSeedExtraDevicesPrunesHostRemovedDuringProbe(t *testing.T) {
 	if _, ok := app.GetDevice(host); ok {
 		t.Fatal("host removed during its probe is still registered after the pass")
 	}
-
-	time.Sleep(50 * time.Millisecond)
 }
 
 // Switching the player off while a pass is probing must leave the registry
@@ -175,6 +172,7 @@ func TestRemoveAllDevicesWinsOverPassInFlight(t *testing.T) {
 	allowed.Store(true)
 
 	app := NewWebApp()
+	cleanupRegistry(t, app)
 	app.SeedAllowed = allowed.Load
 	app.ExtraDeviceHosts = func() ([]string, error) { return []string{host}, nil }
 
@@ -203,6 +201,4 @@ func TestRemoveAllDevicesWinsOverPassInFlight(t *testing.T) {
 	if got := app.DeviceCount(); got != 0 {
 		t.Fatalf("device count = %d after switching off, want 0", got)
 	}
-
-	time.Sleep(50 * time.Millisecond)
 }
