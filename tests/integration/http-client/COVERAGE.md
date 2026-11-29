@@ -94,12 +94,22 @@ on.
 
 | Sequence | Covered by | Observed |
 |----------|------------|----------|
-| After `setMargeAccount` to a new account: POST `/streaming/account/{a}/device`, then GET `/streaming/account/{a}/full`, whose embedded presets the speaker applies to its buttons (an empty list clears them) | `pair_account_full.http` | ST10, FW 27.0.6, 2026-11-29 (PR 843) |
+| After `setMargeAccount` to a new account: POST `/streaming/account/{a}/device`, then GET `/streaming/account/{a}/full`, whose embedded presets the speaker applies to its buttons (an empty list clears them) | `pair_account_full.http`, `pair_account_live.http` | ST10, FW 27.0.6, 2026-11-29 (PR 843) |
 
-`pair_account_full.http` starts from a device AfterTouch already holds under
-the account. The pair-account move that produces that state reads the live
-speaker over `:8090`, which the suite has no mock for; it is covered by the Go
-tests in `pkg/service/handlers/i780_pair_files_device_test.go`.
+`pair_account_full.http` replays the speaker's half by hand, starting from a
+device AfterTouch already holds under the account.
+
+`pair_account_live.http` runs the whole flow: `POST
+/api/setup/pair-account/{d}?account_id={b}` against `speaker-mock`
+(`cmd/mock-speaker`, `pkg/testutils/speaker`), a stateful fake ST10 that the
+service reaches by the IP its `/info` reports. After `/setMargeAccount` the mock
+registers with the new account, reads its `/full` and applies the presets
+listed for itself, as the hardware does. The file asserts that the speaker
+still holds its presets (its own `GET :8090/presets`), that the new account's
+`/full` lists the device with presets and device info, and that the old
+account no longer lists it. Without the PR 843 fix it fails. `GET
+/mock/state?wait=1` is the mock's test-only view of its last pairing sequence,
+which runs after `/setMargeAccount` has answered.
 
 ## App / provisioning surface (app-called, not the speaker data-plane)
 

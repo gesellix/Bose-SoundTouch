@@ -9,8 +9,9 @@
 #
 # pair-account (PR 843) therefore files the device under the new account,
 # with the speaker's own presets stored, before it sends setMargeAccount. That
-# move needs a real speaker (it reads the live presets over :8090), so it is
-# covered by the Go tests in pkg/service/handlers/i780_pair_files_device_test.go.
+# move reads the live presets over :8090; pair_account_live.http runs it end to
+# end against speaker-mock, and the Go tests in
+# pkg/service/handlers/i780_pair_files_device_test.go cover it as well.
 # This file pins the speaker-facing half: given a device AfterTouch already
 # holds under the account, with presets and full device info, the speaker's
 # minimal registration POST must not thin out that record, and the /full the

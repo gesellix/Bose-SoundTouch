@@ -268,6 +268,7 @@ test-http-client:
 		/workdir/get_full_account.http \
 		/workdir/get_full_account_conditional.http \
 		/workdir/pair_account_full.http \
+		/workdir/pair_account_live.http \
 		/workdir/create_group.http \
 		/workdir/get_group.http \
 		/workdir/delete_group.http \
