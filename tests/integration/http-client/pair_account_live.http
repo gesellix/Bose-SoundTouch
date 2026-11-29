@@ -1,0 +1,229 @@
+### pair-account end to end against a speaker mock
+#
+# Runs POST /api/setup/pair-account/{deviceId} against speaker-mock
+# (cmd/mock-speaker, pkg/testutils/speaker), a fake ST10 on firmware 27.0.6.
+# Like the hardware (session 2026-11-29, PR 843), the mock answers
+# /setMargeAccount and then, on its own, registers with the new account
+# (POST /streaming/account/{account}/device), fetches that account's /full and
+# applies the presets listed there for itself: the last list wins, so an
+# empty list clears its buttons.
+#
+# Before PR 843, pair-account filed the device under the new account only
+# after setMargeAccount, so the speaker read a /full without its presets and
+# lost them. This file asserts the speaker still holds its presets afterwards,
+# and that the new account's /full lists the device with presets and full
+# device info while the old account no longer lists it.
+#
+# The flow uses its own account pair and device (liveAccountA, liveAccountB,
+# liveDeviceId), and steps 1 to 3 reset the mock and the device's datastore
+# entries, so it passes on a reused testdata dir as well.
+
+### 1. Setup: reset the speaker to its initial account and presets
+POST {{speakerHost}}/mock/reset
+
+> {%
+    client.test("Speaker mock reset", function() {
+        client.assert(response.status === 204, "Response status is not 204 but " + response.status);
+    });
+%}
+
+### 2. Setup: forget the device (a previous run filed it under account B)
+DELETE {{host}}/api/setup/devices/{{liveDeviceId}}
+
+> {%
+    client.test("Device removed or not present", function() {
+        client.assert(response.status === 200 || response.status === 404, "Unexpected status " + response.status);
+    });
+%}
+
+### 3. Setup: forget a second copy (a run without the fix left one per account)
+DELETE {{host}}/api/setup/devices/{{liveDeviceId}}
+
+> {%
+    client.test("Device removed or not present", function() {
+        client.assert(response.status === 200 || response.status === 404, "Unexpected status " + response.status);
+    });
+%}
+
+### 4. The speaker's own /info: paired with account A, and its IP
+GET {{speakerHost}}/info
+
+> {%
+    client.test("Speaker reports account A", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        var info = response.body.getElementsByTagName("info")[0];
+        client.assert(info.getAttribute("deviceID") === client.variables.environment.get("liveDeviceId"), "Wrong deviceID " + info.getAttribute("deviceID"));
+        var account = info.getElementsByTagName("margeAccountUUID")[0].textContent;
+        client.assert(account === client.variables.environment.get("liveAccountA"), "margeAccountUUID is " + account);
+    });
+
+    var ip = response.body.getElementsByTagName("ipAddress")[0].textContent;
+    client.global.set("liveDeviceIp", ip);
+%}
+
+### 5. Setup: add the speaker by IP; discovery files it under account A from /info
+POST {{host}}/api/setup/devices
+Content-Type: application/json
+
+{"ip": "{{liveDeviceIp}}"}
+
+> {%
+    client.test("Device added", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+    });
+%}
+
+### 6. Account A lists the device, with nothing stored for its presets yet
+GET {{host}}/streaming/account/{{liveAccountA}}/full
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+> {%
+    function findDevice(body, deviceId) {
+        var devices = body.getElementsByTagName("device");
+        for (var i = 0; i < devices.length; i++) {
+            if (devices[i].getAttribute("deviceid") === deviceId) {
+                return devices[i];
+            }
+        }
+        return null;
+    }
+
+    client.test("Account A lists the device", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        client.assert(findDevice(response.body, client.variables.environment.get("liveDeviceId")) !== null, "Device missing from /full of account A");
+    });
+
+    client.test("No presets stored yet (pair-account has to read them from the speaker)", function() {
+        var device = findDevice(response.body, client.variables.environment.get("liveDeviceId"));
+        var presets = device.getElementsByTagName("preset");
+        client.assert(presets.length === 0, "Expected no stored presets, got " + presets.length);
+    });
+%}
+
+### 7. pair-account: move the speaker to account B
+POST {{host}}/api/setup/pair-account/{{liveDeviceId}}?account_id={{liveAccountB}}
+
+> {%
+    client.test("Pairing succeeded over HTTP", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status + ": " + JSON.stringify(response.body));
+        client.assert(response.body.ok === true, "ok is not true: " + JSON.stringify(response.body));
+        client.assert(response.body.result.method === "http", "method is " + response.body.result.method);
+    });
+%}
+
+### 8. Speaker: wait for its register-then-/full sequence to finish
+GET {{speakerHost}}/mock/state?wait=1
+
+> {%
+    client.test("Speaker registered with account B and read its /full", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        var st = response.body;
+        client.assert(st.account_id === client.variables.environment.get("liveAccountB"), "Speaker account is " + st.account_id);
+        client.assert(st.pairing && st.pairing.in_progress === false, "Pairing sequence not finished: " + JSON.stringify(st));
+        client.assert(!st.pairing.error, "Pairing sequence failed: " + st.pairing.error);
+        client.assert(st.pairing.register_status === 201, "Registration status " + st.pairing.register_status);
+        client.assert(st.pairing.full_status === 200, "/full status " + st.pairing.full_status);
+        client.assert(st.pairing.device_listed === true, "/full of account B did not list the speaker");
+    });
+
+    client.test("/full handed the speaker its 2 presets", function() {
+        client.assert(response.body.pairing.presets_applied === 2, "Speaker applied " + response.body.pairing.presets_applied + " presets from /full");
+    });
+%}
+
+### 9. Speaker: still holds its presets
+GET {{speakerHost}}/presets
+
+> {%
+    client.test("Speaker kept both presets", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        var list = response.body.getElementsByTagName("preset");
+        client.assert(list.length === 2, "Speaker holds " + list.length + " presets instead of 2");
+
+        var byId = {};
+        for (var i = 0; i < list.length; i++) {
+            byId[list[i].getAttribute("id")] = list[i].getElementsByTagName("ContentItem")[0];
+        }
+        client.assert(byId["1"] && byId["1"].getAttribute("location") === "/v1/playback/station/s166521", "Preset 1 wrong");
+        client.assert(byId["2"] && byId["2"].getAttribute("location") === "/v1/playback/station/s24896", "Preset 2 wrong");
+        client.assert(byId["1"].getAttribute("source") === "TUNEIN", "Preset 1 source is " + byId["1"].getAttribute("source"));
+        client.assert(byId["1"].getElementsByTagName("itemName")[0].textContent === "SMOOTH JAZZ", "Preset 1 name wrong");
+    });
+%}
+
+### 10. Account B: lists the device with its presets and full device info
+GET {{host}}/streaming/account/{{liveAccountB}}/full
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+> {%
+    function findDevice(body, deviceId) {
+        var devices = body.getElementsByTagName("device");
+        for (var i = 0; i < devices.length; i++) {
+            if (devices[i].getAttribute("deviceid") === deviceId) {
+                return devices[i];
+            }
+        }
+        return null;
+    }
+
+    function childText(parent, tag) {
+        var children = parent.childNodes;
+        for (var i = 0; i < children.length; i++) {
+            if (children[i].nodeName === tag) {
+                return children[i].textContent;
+            }
+        }
+        return null;
+    }
+
+    var deviceId = client.variables.environment.get("liveDeviceId");
+
+    client.test("Account B lists the device", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        client.assert(findDevice(response.body, deviceId) !== null, "Device missing from /full of account B");
+    });
+
+    client.test("Account B carries the speaker's presets", function() {
+        var device = findDevice(response.body, deviceId);
+        var list = device.getElementsByTagName("preset");
+        client.assert(list.length === 2, "Expected 2 presets, got " + list.length);
+
+        var byButton = {};
+        for (var i = 0; i < list.length; i++) {
+            byButton[list[i].getAttribute("buttonNumber")] = list[i];
+        }
+        client.assert(byButton["1"] && childText(byButton["1"], "location") === "/v1/playback/station/s166521", "Preset 1 wrong");
+        client.assert(byButton["2"] && childText(byButton["2"], "location") === "/v1/playback/station/s24896", "Preset 2 wrong");
+    });
+
+    client.test("Account B keeps the device info discovery stored", function() {
+        var device = findDevice(response.body, deviceId);
+        client.assert(childText(device, "name") === client.variables.environment.get("liveDeviceName"), "name is " + childText(device, "name"));
+        client.assert(childText(device, "ipaddress") === client.global.get("liveDeviceIp"), "ipaddress is " + childText(device, "ipaddress"));
+        client.assert(childText(device, "serialNumber") === client.variables.environment.get("liveSerialNumber"), "serialNumber is " + childText(device, "serialNumber"));
+        var firmware = childText(device, "firmwareVersion");
+        client.assert(firmware !== null && firmware.indexOf("27.0.6") === 0, "firmwareVersion is " + firmware);
+    });
+%}
+
+### 11. Account A: no longer lists the device
+GET {{host}}/streaming/account/{{liveAccountA}}/full
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("Account A no longer lists the device", function() {
+        client.assert(response.status === 200 || response.status === 404, "Unexpected status " + response.status);
+        if (response.status === 200) {
+            var devices = response.body.getElementsByTagName("device");
+            for (var i = 0; i < devices.length; i++) {
+                client.assert(devices[i].getAttribute("deviceid") !== client.variables.environment.get("liveDeviceId"), "Device still listed under account A");
+            }
+        }
+    });
+%}
