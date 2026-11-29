@@ -45,6 +45,54 @@ The developer app is what allows AfterTouch to talk to Spotify's or Amazon's ser
 
 ---
 
+## Before you start: the speaker needs a second host name {#oauth-host-name}
+
+When a Spotify or Amazon Music preset is pressed, the speaker fetches an access token from AfterTouch on its own. It doesn't use the AfterTouch address it was migrated to for that. Instead, it builds a second host name by adding `oauth` to the first part of that address:
+
+| Speaker migrated to | Speaker fetches tokens from |
+|---------------------|-----------------------------|
+| `http://bose.local:8000` | `http://boseoauth.local:8000` |
+| `https://aftertouch.lan` | `https://aftertouchoauth.lan` |
+| `http://soundtouch.fritz.box:8000` | `http://soundtouchoauth.fritz.box:8000` |
+
+**This second name must resolve to the same machine as AfterTouch.** If it doesn't, presets and playback still look fine in the app and in AfterTouch, but a Spotify or Amazon Music preset doesn't play. The speaker's log (`logread`, over SSH) then shows a line like this, where CURL error 6 means "host name not found":
+
+```
+URL Fetch ('http://boseoauth.local:8000/oauth/device/.../token/cs3') failed with CURL ErrorCode 6
+```
+
+(`cs3` is Spotify, `cs1` is Amazon Music.)
+
+**The AfterTouch address must be a host name, not an IP address.** For `http://192.0.2.100:8000` the speaker would build `192oauth.0.2.100`, which no DNS server can answer. The Health tab warns about this case.
+
+Ways to make the second name resolvable, pick one:
+
+1. **AfterTouch's own DNS server.** With the DNS Discovery Server enabled, AfterTouch derives the `oauth` name from its Target Domain and answers for it automatically. This only helps when the speakers actually use AfterTouch as their DNS server (via your router's DHCP settings, or the `resolv` migration method). Nothing else to do in that case.
+2. **A DNS entry in your network.** In your router or local DNS server (Pi-hole, AdGuard Home, OPNsense, ...), add the `oauth` name with the same IP address as the AfterTouch host name. For a FRITZ!Box with AdGuard, see [DNS-FRITZBOX-ADGUARD.md](DNS-FRITZBOX-ADGUARD.md).
+3. **An extra mDNS name** (for `.local` names). If the AfterTouch machine announces its `.local` name itself via Avahi (as a Raspberry Pi does), it can announce the `oauth` name too, for example `avahi-publish -a -R boseoauth.local 192.0.2.100` (from the `avahi-utils` package). That command only runs as long as it's running, so start it as a service, for example with a systemd unit:
+
+   ```ini
+   # /etc/systemd/system/aftertouch-oauth-alias.service
+   [Unit]
+   Description=mDNS name boseoauth.local for AfterTouch
+   Requires=avahi-daemon.service
+   After=avahi-daemon.service network-online.target
+
+   [Service]
+   ExecStart=/usr/bin/avahi-publish -a -R boseoauth.local 192.0.2.100
+   Restart=on-failure
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   then `sudo systemctl enable --now aftertouch-oauth-alias`. Use the machine's fixed LAN address (a DHCP reservation in your router helps here).
+4. **The speaker's `/etc/hosts`** (last resort). Over SSH, add a line `192.0.2.100 boseoauth.local` on each speaker. It has to be repeated for every speaker and is lost on a factory reset.
+
+The background, including how AfterTouch's DNS server derives the name, is in [spotify-overview.md](../concepts/spotify-overview.md#the-dns-rewrite--easy-to-miss-breaks-everything).
+
+---
+
 ## Spotify
 
 ### Step 1: Register a Spotify developer app
@@ -146,6 +194,9 @@ The registered Redirect URI uses plain `http://`. Register and enter the HTTPS f
 
 **The login window opens but redirects to an error page:**
 The Redirect URI registered with Spotify/Amazon does not match what AfterTouch is sending. Make sure the address (including the port) is identical in both places.
+
+**A Spotify or Amazon Music preset shows its name on the button but doesn't play:**
+Check that the speaker can resolve the second, `oauth` host name, see [Before you start: the speaker needs a second host name](#oauth-host-name). The speaker's `logread` shows `CURL ErrorCode 6` for a URL containing `oauth` and `/token/` when it can't.
 
 **The speaker doesn't show the new source after priming:**
 Try rebooting the speaker. It may take a minute to update its source list after priming.
