@@ -27,7 +27,7 @@ jobs:
           go-version-file: "go.mod"
 
       - name: Install libpcap
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -58,7 +58,7 @@ jobs:
           go-version-file: "go.mod"
 
       - name: Install libpcap
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Install static analysis tools
         run: |

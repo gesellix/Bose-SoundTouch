@@ -35,7 +35,7 @@ jobs:
             ${{ runner.os }}-go-
 
       - name: Install libpcap
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Download dependencies
         run: go mod download
@@ -110,7 +110,7 @@ jobs:
           go-version-file: "go.mod"
 
       - name: Install libpcap
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -231,7 +231,7 @@ jobs:
           go-version-file: "go.mod"
 
       - name: Install libpcap
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Run basic vulnerability check
         run: |
