@@ -790,7 +790,7 @@ After this the radio sources activate normally. Note the factory reset rewrites 
 2. Check the Health tab for the **dns_bypass_risk** check. A warning there means AfterTouch has positive SSH evidence (via the speaker's own `/etc/resolv.conf`) that this speaker isn't resolving through it. An info-level finding (or the related **dns_speaker_usage** check) means it's unconfirmed either way, the speaker may simply not have queried an intercepted hostname yet, not necessarily be bypassing DNS.
 3. If you have SSH access to the speaker, confirm directly:
    ```bash
-   ssh root@<speaker-ip>
+   ssh -oHostKeyAlgorithms=+ssh-rsa root@<speaker-ip>
    cat /etc/resolv.conf
    ls -la /mnt/nv/soundtouch-service/aftertouch.resolv.conf /mnt/nv/aftertouch.resolv.conf
    ```
@@ -1657,7 +1657,7 @@ The service could not confirm the IP by running `ping` on the speaker via SSH. E
 
 ```bash
 # SSH into the speaker
-ssh root@<speaker-ip>
+ssh -oHostKeyAlgorithms=+ssh-rsa root@<speaker-ip>
 
 # Try to resolve the service hostname
 ping -c 1 soundtouch.local

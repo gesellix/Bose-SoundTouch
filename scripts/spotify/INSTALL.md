@@ -66,7 +66,7 @@ EOF
 chmod 600 /mnt/nv/BoseApp-Persistence/1/spotify-primer.conf
 # 3. Copy spotify-boot-primer to the speaker
 #    From your local machine:
-#    cat scripts/spotify/spotify-boot-primer | ssh root@SPEAKER_IP "cat > /mnt/nv/bin/spotify-boot-primer"
+#    cat scripts/spotify/spotify-boot-primer | ssh -oHostKeyAlgorithms=+ssh-rsa root@SPEAKER_IP "cat > /mnt/nv/bin/spotify-boot-primer"
 chmod +x /mnt/nv/bin/spotify-boot-primer
 # 4. Create the boot hook
 cat > /mnt/nv/rc.local << 'EOF'

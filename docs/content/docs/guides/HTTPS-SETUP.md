@@ -138,11 +138,14 @@ server {
 If you need to inject the CA manually (e.g. without the web UI migration flow):
 
 ```bash
+# The speakers run OpenSSH 6.6: -O because they have no sftp-server
+# (OpenSSH 9.0+ copies over SFTP by default), +ssh-rsa for their host key.
+
 # Copy the CA to the speaker
-scp data/certs/ca.crt root@<SPEAKER-IP>:/tmp/
+scp -O -oHostKeyAlgorithms=+ssh-rsa data/certs/ca.crt root@<SPEAKER-IP>:/tmp/
 
 # Make the filesystem writable and append the CA to the trust store
-ssh root@<SPEAKER-IP> "mount -o remount,rw / && cat /tmp/ca.crt >> /etc/pki/tls/certs/ca-bundle.crt"
+ssh -oHostKeyAlgorithms=+ssh-rsa root@<SPEAKER-IP> "mount -o remount,rw / && cat /tmp/ca.crt >> /etc/pki/tls/certs/ca-bundle.crt"
 ```
 
 ---
