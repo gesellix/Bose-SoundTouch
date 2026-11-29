@@ -145,3 +145,19 @@ test('checked sound mutations preserve wire routes and distinguish rejection fro
         }
     } finally { globalThis.fetch = previous; }
 });
+
+// A preset edit retries its first bank read only after a conflict, so the
+// checked request keeps the HTTP status.
+test('a checked preset read keeps the conflict status', async () => {
+    globalThis.fetch = async () => new Response('{"success":false,"error":"A newer preset bank arrived; read the speaker again"}', {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+    });
+
+    await assert.rejects(api.devicePresets('speaker', { headers: {} }), error => {
+        assert.match(error.message, /newer preset bank/);
+        assert.equal(error.status, 409);
+        assert.equal(error.definitive, true);
+        return true;
+    });
+});

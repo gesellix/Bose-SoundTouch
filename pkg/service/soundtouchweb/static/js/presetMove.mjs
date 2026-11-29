@@ -95,6 +95,20 @@ async function editBank({ api, deviceId, physicalId, epoch, isCurrent, onStatusR
         return bank;
     }
 
+    // The first read can lose to a presetsUpdated refresh that publishes a
+    // newer bank while it runs (409, "A newer preset bank arrived"). Nothing
+    // has been written yet, so read once more instead of ending the edit.
+    // Other 409s (a changed target) answer the same way the second time.
+    async function readFirstBank() {
+        try {
+            return await readBank();
+        } catch (error) {
+            if (error?.status !== 409 || !isCurrent()) throw error;
+            await new Promise(resolve => setTimeout(resolve, 150));
+            return readBank();
+        }
+    }
+
     async function waitForBank(matches) {
         for (const delay of [0, 150, 500]) {
             if (delay) await new Promise(resolve => setTimeout(resolve, delay));
@@ -121,7 +135,7 @@ async function editBank({ api, deviceId, physicalId, epoch, isCurrent, onStatusR
     }
 
     activeEdits.add(physicalId);
-    try { return await edit({ readBank, waitForBank, write }); }
+    try { return await edit({ readFirstBank, waitForBank, write }); }
     finally { activeEdits.delete(physicalId); }
 }
 
@@ -159,9 +173,9 @@ export async function movePreset({ from, to, source, destination, isCurrent, ...
     if (!validSlot(from) || !validSlot(to) || from === to) {
         throw new Error('Choose a different preset slot.');
     }
-    return editBank({ ...target, isCurrent }, async ({ readBank, waitForBank, write }) => {
+    return editBank({ ...target, isCurrent }, async ({ readFirstBank, waitForBank, write }) => {
         const item = presetContent(source);
-        const before = await readBank();
+        const before = await readFirstBank();
         if (!item?.source || !item.location || !samePreset(item, before[from]) ||
             !samePreset(presetContent(destination), before[to])) {
             throw new Error('The source or destination preset changed. Reopen the editor before moving it.');
@@ -200,8 +214,8 @@ export async function verifyPresetEdit({ slot, content, expected, ...target }) {
     if (content !== null && (!item?.source || !item.location)) {
         throw new Error('This content cannot be saved as a preset.');
     }
-    return editBank(target, async ({ readBank, waitForBank, write }) => {
-        const before = await readBank();
+    return editBank(target, async ({ readFirstBank, waitForBank, write }) => {
+        const before = await readFirstBank();
         if (!samePreset(presetContent(expected), before[slot])) {
             throw new Error('The preset changed. Reopen the editor before editing it.');
         }

@@ -194,3 +194,45 @@ test('an edit without a duplicate elsewhere reports no heads-up', async () => {
     const { options } = setup({ before: [], afterStore: [preset(3)] });
     assert.deepEqual(await verifyPresetEdit({ ...options, slot: 3, content: source, expected: null }), { notice: null });
 });
+
+// A presetsUpdated refresh that publishes while the first read runs makes the
+// service answer 409. Nothing has been written yet, so one more read is safe.
+function conflictFirst(options, calls, conflicts = 1, status = 409) {
+    const read = options.api.devicePresets;
+    let left = conflicts;
+    options.api.devicePresets = async (...args) => {
+        if (left-- > 0) {
+            calls.push('conflict');
+            throw Object.assign(new Error('A newer preset bank arrived; read the speaker again'), { definitive: true, status });
+        }
+        return read(...args);
+    };
+}
+
+test('a save retries its first read once after a newer preset bank arrived', async () => {
+    const { options, calls } = setup({ before: [], afterStore: [preset(3)] });
+    conflictFirst(options, calls);
+    await verifyPresetEdit({ ...options, slot: 3, content: source, expected: null });
+    assert.deepEqual(calls, ['conflict', 'read', 'write 3', 'read']);
+});
+
+test('a move retries its first read once after a newer preset bank arrived', async () => {
+    const { options, calls } = setup({ afterStore: [preset(3)] });
+    conflictFirst(options, calls);
+    await movePreset(options);
+    assert.deepEqual(calls, ['conflict', 'read', 'write 3', 'read']);
+});
+
+test('a second conflict on the first read ends the edit before any write', async () => {
+    const { options, calls } = setup({ before: [], afterStore: [preset(3)] });
+    conflictFirst(options, calls, 2);
+    await assert.rejects(verifyPresetEdit({ ...options, slot: 3, content: source, expected: null }), /newer preset bank/);
+    assert.deepEqual(calls, ['conflict', 'conflict']);
+});
+
+test('a first read failing for another reason is not retried', async () => {
+    const { options, calls } = setup({ afterStore: [preset(3)] });
+    conflictFirst(options, calls, 1, 502);
+    await assert.rejects(movePreset(options), /newer preset bank/);
+    assert.deepEqual(calls, ['conflict']);
+});
