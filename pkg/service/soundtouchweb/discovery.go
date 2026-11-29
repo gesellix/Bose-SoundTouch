@@ -232,6 +232,10 @@ func (app *WebApp) seedExtraDevices(
 	app.seedMu.Lock()
 	defer app.seedMu.Unlock()
 
+	if app.SeedAllowed != nil && !app.SeedAllowed() {
+		return nil, 0, nil, nil
+	}
+
 	desired, err = app.extraDeviceHostSet()
 	if err != nil {
 		return nil, 0, nil, err
@@ -266,6 +270,14 @@ func (app *WebApp) seedExtraDevices(
 	}
 
 	wg.Wait()
+
+	// Prune against the device set as it is now, not as it was before the
+	// probes: a device removed from the service while its probe ran would
+	// otherwise stay registered until the next pass.
+	desired, err = app.extraDeviceHostSet()
+	if err != nil {
+		return inserted, 0, nil, err
+	}
 
 	for _, entry := range app.DeviceSnapshot() {
 		if _, ok := desired[entry.ID]; ok {

@@ -198,7 +198,21 @@ type WebApp struct {
 	// seedMu serializes seedExtraDevices runs so the bounded startup retry
 	// loop (SeedExtraDevicesUntilReady) and a devices-changed-hook-triggered
 	// SeedExtraDevices never probe the same still-offline host concurrently.
+	// RemoveAllDevices takes it too, so a seed pass in flight can't re-add a
+	// device after the player was switched off.
 	seedMu sync.Mutex
+
+	// SeedAllowed, when set, is checked under seedMu before every seed pass.
+	// The embedded build wires it to the player_enabled setting (issue 762), so
+	// a pass that was queued or retrying when the player got switched off
+	// leaves the registry empty instead of restarting per-device work.
+	SeedAllowed func() bool
+
+	// deviceResync* coalesce RequestDeviceResync calls into at most one
+	// running and one pending pass (see RequestDeviceResync).
+	deviceResyncMu      sync.Mutex
+	deviceResyncWaiters []chan struct{}
+	deviceResyncRunning bool
 
 	// StereoPairs coordinates persistent ST10 stereo-pair mutations across
 	// both physical speakers. It is shared for the lifetime of WebApp so its
@@ -1451,6 +1465,78 @@ func (app *WebApp) runDeviceListBroadcasts() {
 		app.deviceBroadcastMu.Unlock()
 
 		app.BroadcastDeviceList()
+	}
+}
+
+// RequestDeviceResync re-syncs the registry from ExtraDeviceHosts and
+// broadcasts the device list, in the background. It returns at once, so an
+// HTTP handler that changed the service's device set (a manual add, a
+// removal, a discovery sweep) can answer without waiting for the probes of
+// offline speakers, which take up to the client timeout each.
+//
+// Requests are coalesced: at most one pass runs, and every request made
+// while it runs is served by exactly one follow-up pass. That follow-up
+// starts after the request, so it reads the device set the caller just
+// wrote; the last broadcast therefore always reflects the latest change, and
+// a burst of changes costs at most two passes instead of a queue of them.
+//
+// The returned channel is closed once a pass that started after this call has
+// finished (tests and callers that need the registry settled can wait on it).
+func (app *WebApp) RequestDeviceResync() <-chan struct{} {
+	done := make(chan struct{})
+
+	app.deviceResyncMu.Lock()
+
+	app.deviceResyncWaiters = append(app.deviceResyncWaiters, done)
+	if app.deviceResyncRunning {
+		app.deviceResyncMu.Unlock()
+
+		return done
+	}
+
+	app.deviceResyncRunning = true
+	app.deviceResyncMu.Unlock()
+
+	go app.runDeviceResyncs()
+
+	return done
+}
+
+func (app *WebApp) runDeviceResyncs() {
+	for {
+		app.deviceResyncMu.Lock()
+		if len(app.deviceResyncWaiters) == 0 {
+			app.deviceResyncRunning = false
+			app.deviceResyncMu.Unlock()
+
+			return
+		}
+
+		// Every waiter taken here asked before this pass starts, so this pass
+		// serves all of them. Requests arriving from now on wait for the next.
+		batch := app.deviceResyncWaiters
+		app.deviceResyncWaiters = nil
+		app.deviceResyncMu.Unlock()
+
+		app.SeedExtraDevices()
+		app.BroadcastDeviceList()
+
+		for _, ch := range batch {
+			close(ch)
+		}
+	}
+}
+
+// RemoveAllDevices empties the registry, stopping every device's background
+// work. It holds seedMu, so it waits for a seed pass in flight instead of
+// racing it; together with SeedAllowed this keeps the registry empty once the
+// player is switched off.
+func (app *WebApp) RemoveAllDevices() {
+	app.seedMu.Lock()
+	defer app.seedMu.Unlock()
+
+	for _, entry := range app.DeviceSnapshot() {
+		app.RemoveDevice(entry.ID)
 	}
 }
 
