@@ -28,6 +28,10 @@ POST {{speakerHost}}/mock/reset
 %}
 
 ### 2. Setup: forget the device (a previous run filed it under account B)
+# Adding or removing a device makes the service probe every stored speaker it
+# has not reached yet before it answers, and the RFC 5737 devices the other
+# files store time out after 10 s. Hence the longer timeout here and below.
+# @timeout 30 s
 DELETE {{host}}/api/setup/devices/{{liveDeviceId}}
 
 > {%
@@ -37,6 +41,7 @@ DELETE {{host}}/api/setup/devices/{{liveDeviceId}}
 %}
 
 ### 3. Setup: forget a second copy (a run without the fix left one per account)
+# @timeout 30 s
 DELETE {{host}}/api/setup/devices/{{liveDeviceId}}
 
 > {%
@@ -62,6 +67,7 @@ GET {{speakerHost}}/info
 %}
 
 ### 5. Setup: add the speaker by IP; discovery files it under account A from /info
+# @timeout 30 s
 POST {{host}}/api/setup/devices
 Content-Type: application/json
 
