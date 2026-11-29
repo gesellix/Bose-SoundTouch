@@ -1781,7 +1781,13 @@ func (app *WebApp) HandleZoneAdd(w http.ResponseWriter, r *http.Request) {
 		zoneReq = zone.ToZoneRequest()
 	}
 
-	zoneReq.AddMember(slaveHwID, slaveIP)
+	memberIP, err := deviceIPAddress(slaveIP, slaveConn)
+	if err != nil {
+		app.sendError(w, err.Error(), http.StatusConflict)
+		return
+	}
+
+	zoneReq.AddMember(slaveHwID, memberIP)
 
 	w.Header().Set("Content-Type", "application/json")
 	app.sendControlResponse(w, masterConn.Client.SetZone(zoneReq), "Device added to zone")
@@ -1865,8 +1871,14 @@ func (app *WebApp) HandleZoneRemove(w http.ResponseWriter, r *http.Request) {
 	// goes standalone when the resulting member set is empty, so removing one of
 	// several members appeared to do nothing (#511). /removeZoneSlave targets the
 	// specific member.
+	memberIP, err := deviceIPAddress(slaveIP, slaveConn)
+	if err != nil {
+		app.sendError(w, err.Error(), http.StatusConflict)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	app.sendControlResponse(w, masterConn.Client.RemoveZoneSlave(masterHwID, slaveHwID, slaveIP), "Device removed from zone")
+	app.sendControlResponse(w, masterConn.Client.RemoveZoneSlave(masterHwID, slaveHwID, memberIP), "Device removed from zone")
 }
 
 // HandleZoneDissolve dissolves the zone, making all devices standalone.
@@ -1958,9 +1970,15 @@ func (app *WebApp) HandleZoneLeave(w http.ResponseWriter, r *http.Request) {
 	// not drop a member from a multi-member zone (the master only goes standalone
 	// when the resulting set is empty), so leaving a 3+ device zone did nothing
 	// (#511). zone.Master is the master's hwID.
+	memberIP, err := deviceIPAddress(slaveIP, slaveConn)
+	if err != nil {
+		app.sendError(w, err.Error(), http.StatusConflict)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	app.sendControlResponse(w,
-		masterConn.Client.RemoveZoneSlave(zone.Master, slaveConn.DeviceInfo.DeviceID, slaveIP),
+		masterConn.Client.RemoveZoneSlave(zone.Master, slaveConn.DeviceInfo.DeviceID, memberIP),
 		"Left zone")
 }
 
