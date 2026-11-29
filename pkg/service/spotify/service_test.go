@@ -399,6 +399,51 @@ func TestExchangeCodeAndStore(t *testing.T) {
 	}
 }
 
+// Linking the same Spotify user again must keep the speaker-facing secret:
+// speakers send it with every token request, so a new one would break every
+// primed speaker until it is primed again.
+func TestExchangeCodeAndStoreRelinkKeepsBoseSecret(t *testing.T) {
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"access_token":  "relinked-at",
+			"refresh_token": "relinked-rt",
+			"expires_in":    3600,
+		})
+	}))
+	defer tokenServer.Close()
+
+	profileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"id":           "spotify-user-123",
+			"display_name": "Spotify User",
+		})
+	}))
+	defer profileServer.Close()
+
+	svc := NewSpotifyService("cid", "csecret", "http://localhost/cb", t.TempDir())
+	svc.tokenURL = tokenServer.URL
+	svc.apiBase = profileServer.URL
+	svc.accounts["spotify-user-123"] = &Account{
+		UserID:       "spotify-user-123",
+		AccessToken:  "old-at",
+		RefreshToken: "revoked-rt",
+		BoseSecret:   "bs-primed-on-speakers",
+	}
+
+	if err := svc.ExchangeCodeAndStore("code"); err != nil {
+		t.Fatalf("ExchangeCodeAndStore failed: %v", err)
+	}
+
+	account, ok := svc.GetAccountBySecret("bs-primed-on-speakers")
+	if !ok {
+		t.Fatal("re-link replaced the speaker secret; primed speakers would lose Spotify")
+	}
+	if account.RefreshToken != "relinked-rt" || account.AccessToken != "relinked-at" {
+		t.Errorf("tokens not updated on re-link: at=%q rt=%q", account.AccessToken, account.RefreshToken)
+	}
+}
+
 func TestGetFreshTokenNoAccounts(t *testing.T) {
 	svc := NewSpotifyService("cid", "csecret", "http://localhost/cb", t.TempDir())
 
