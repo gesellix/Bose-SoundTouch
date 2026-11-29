@@ -193,7 +193,14 @@ func (app *WebApp) promoteManualDevice(host, source string) {
 	}
 	app.devicesMu.Unlock()
 
-	if !promoted || conn.Client == nil || conn.Info() == nil {
+	if conn == nil || conn.Client == nil || conn.Info() == nil {
+		return
+	}
+
+	// The source is recorded before the probe below. Without the registry
+	// check, a hostname that did not answer the one probe of its promotion
+	// would leave the discovered address registered until a restart.
+	if !promoted && !app.shadowsDiscoveredAlias(host, conn) {
 		return
 	}
 
@@ -205,6 +212,30 @@ func (app *WebApp) promoteManualDevice(host, source string) {
 	}
 
 	app.retireStaleAliases(host, conn)
+}
+
+// shadowsDiscoveredAlias reports whether a discovered numeric address with
+// conn's DeviceID is registered next to host, one that reconciliation would
+// retire in favour of host. It only reads the registry.
+func (app *WebApp) shadowsDiscoveredAlias(host string, conn *webtypes.DeviceConnection) bool {
+	deviceID := strings.TrimSpace(conn.Info().DeviceID)
+	if deviceID == "" {
+		return false
+	}
+
+	self := DeviceEntry{ID: host, Device: conn}
+
+	for _, entry := range app.DeviceSnapshot() {
+		if entry.ID == host || entry.Device == nil || !prefersDeviceHostname(self, entry) {
+			continue
+		}
+
+		if other := entry.Device.Info(); other != nil && strings.TrimSpace(other.DeviceID) == deviceID {
+			return true
+		}
+	}
+
+	return false
 }
 
 func prefersDeviceHostname(preferred, other DeviceEntry) bool {
