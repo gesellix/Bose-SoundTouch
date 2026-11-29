@@ -127,9 +127,6 @@ func (s *Service) ExchangeCodeAndStore(code string) error {
 	displayName, _ := profile["display_name"].(string)
 	email, _ := profile["email"].(string)
 
-	// Generate a Bose surrogate secret (represented as a 32-char hex string)
-	boseSecret := s.generateBoseSecret()
-
 	account := &Account{
 		UserID:       userID,
 		DisplayName:  displayName,
@@ -137,10 +134,21 @@ func (s *Service) ExchangeCodeAndStore(code string) error {
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		ExpiresAt:    time.Now().Unix() + int64(expiresIn),
-		BoseSecret:   boseSecret,
 	}
 
+	// The speakers keep the Bose surrogate secret in their Sources.xml and
+	// send it with every token request. Linking the same Spotify user again
+	// (e.g. after Spotify revoked the refresh token) must keep that secret,
+	// or every primed speaker loses its Spotify source until primed again.
 	s.mu.Lock()
+
+	existing, relink := s.accounts[userID]
+	if relink && existing.BoseSecret != "" {
+		account.BoseSecret = existing.BoseSecret
+	} else {
+		account.BoseSecret = s.generateBoseSecret()
+	}
+
 	s.accounts[userID] = account
 	s.mu.Unlock()
 
@@ -148,7 +156,11 @@ func (s *Service) ExchangeCodeAndStore(code string) error {
 		return fmt.Errorf("save accounts: %w", err)
 	}
 
-	log.Printf("[Spotify] Account linked: %s (%s)", displayName, userID)
+	if relink {
+		log.Printf("[Spotify] Account linked again: %s (%s), speaker secret kept", displayName, userID)
+	} else {
+		log.Printf("[Spotify] Account linked: %s (%s)", displayName, userID)
+	}
 
 	return nil
 }
