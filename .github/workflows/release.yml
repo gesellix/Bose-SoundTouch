@@ -221,8 +221,10 @@ jobs:
           generate_checksums() {
             local FILE=$1
             echo "Building checksums for: $FILE"
-            sha256sum "$FILE" > "${TEMP_DIR}/$(basename "$FILE").sha256"
-            sha512sum "$FILE" > "${TEMP_DIR}/$(basename "$FILE").sha512"
+            # Hash from inside the file's directory, so the checksum file names
+            # the bare file name (as downloaded) and `sha256sum -c` works.
+            (cd "$(dirname "$FILE")" && sha256sum "$(basename "$FILE")") > "${TEMP_DIR}/$(basename "$FILE").sha256"
+            (cd "$(dirname "$FILE")" && sha512sum "$(basename "$FILE")") > "${TEMP_DIR}/$(basename "$FILE").sha512"
             mv "${TEMP_DIR}/$(basename "$FILE").sha256" "$FILE.sha256"
             mv "${TEMP_DIR}/$(basename "$FILE").sha512" "$FILE.sha512"
           }
