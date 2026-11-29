@@ -169,21 +169,23 @@ test-coverage:
 	@echo "Coverage report generated: coverage.html"
 
 # Browser-level regression tests for the embedded player's static assets
-# (see pkg/service/soundtouchweb/browser_compatibility_test.go). Opt-in via
+# (see pkg/service/soundtouchweb/browser_compatibility_test.go) and the admin
+# UI's Preact tabs (pkg/service/handlers/admin_*_browser_test.go). Opt-in via
 # the "browsertest" build tag, not part of `test`/`check`, since they need a
 # Chrome/Chromium binary that chromedp can find on PATH or in a standard
 # install location.
 test-browser:
 	@echo "Running browser-level compatibility tests..."
-	$(GOTEST) -tags browsertest -v ./pkg/service/soundtouchweb/...
+	$(GOTEST) -tags browsertest -v ./pkg/service/soundtouchweb/... ./pkg/service/handlers/...
 
-# Unit tests for the embedded player's static JS modules (see
-# pkg/service/soundtouchweb/frontend_test/), run via Node's built-in test
-# runner. Not part of `test`/`check`, since they need a Node binary matching
+# Unit tests for the static JS modules of the embedded player and the admin
+# UI (see pkg/service/soundtouchweb/frontend_test/ and
+# pkg/service/handlers/frontend_test/), run via Node's built-in test runner.
+# Not part of `test`/`check`, since they need a Node binary matching
 # package.json's engines field, same reasoning as test-browser needing Chrome.
 test-frontend:
 	@echo "Running frontend unit tests..."
-	node --test pkg/service/soundtouchweb/frontend_test/*.test.mjs
+	node --test pkg/service/soundtouchweb/frontend_test/*.test.mjs pkg/service/handlers/frontend_test/*.test.mjs
 
 check: fmt vet test test-http-client
 

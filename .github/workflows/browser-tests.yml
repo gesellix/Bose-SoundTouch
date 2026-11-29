@@ -12,7 +12,7 @@ on:
 
 jobs:
   test-browser:
-    name: Player browser tests
+    name: Player and admin browser tests
     runs-on: ubuntu-latest
 
     steps:
@@ -45,7 +45,7 @@ jobs:
         # image ever stops including it.
         run: google-chrome --version
 
-      - name: Run browser-level player compatibility tests
+      - name: Run browser-level player and admin tests
         run: make test-browser
 
       - name: Set up Node

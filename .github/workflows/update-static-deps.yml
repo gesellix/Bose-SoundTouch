@@ -33,8 +33,8 @@ jobs:
       - name: Check for changes
         id: git-check
         run: |
-          git status --short pkg/service/soundtouchweb/static/lib/
-          if [ -n "$(git status --short pkg/service/soundtouchweb/static/lib/)" ]; then
+          git status --short pkg/service/soundtouchweb/static/lib/ pkg/service/handlers/web/lib/
+          if [ -n "$(git status --short pkg/service/soundtouchweb/static/lib/ pkg/service/handlers/web/lib/)" ]; then
             echo "changed=true" >> $GITHUB_OUTPUT
           else
             echo "changed=false" >> $GITHUB_OUTPUT
@@ -45,6 +45,6 @@ jobs:
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add pkg/service/soundtouchweb/static/lib/
+          git add pkg/service/soundtouchweb/static/lib/ pkg/service/handlers/web/lib/
           git commit -m "chore: sync static dependencies with package.json"
           git push
