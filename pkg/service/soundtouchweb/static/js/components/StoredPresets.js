@@ -23,7 +23,7 @@ const VERDICTS = {
 // It is silent unless something is actually wrong. A healthy install shows
 // nothing at all, because a warning that is always there stops being read.
 //
-export function StoredPresets({ deviceId, physicalId, epoch, revision, onStatusReadback }) {
+export function StoredPresets({ deviceId, physicalId, epoch, revision, onStatusReadback, onNotice }) {
     const target = usePresetTarget(deviceId, physicalId, epoch, onStatusReadback);
     const [payload, setPayload] = useState(null);
     const [open, setOpen] = useState(false);
@@ -77,13 +77,16 @@ export function StoredPresets({ deviceId, physicalId, epoch, revision, onStatusR
         setError(null);
 
         try {
-            await verifyPresetEdit({
+            const result = await verifyPresetEdit({
                 api,
                 ...target,
                 slot: entry.slot,
                 content: entry.ours,
                 expected: entry.theirs?.present ? entry.theirs : null,
             });
+            // The parent shows a heads-up: this section disappears once the
+            // lists agree, and its own message would go with it.
+            if (target.isCurrent()) onNotice?.(result);
             if (target.isCurrent()) await load(target.isCurrent);
         } catch (reason) {
             if (target.isCurrent()) setError(reason?.message || 'Could not verify the preset change.');

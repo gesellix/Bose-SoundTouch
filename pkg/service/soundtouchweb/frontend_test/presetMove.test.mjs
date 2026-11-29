@@ -57,10 +57,30 @@ test('a firmware move needs no second write when the original slot is already em
     assert.deepEqual(calls, ['read', 'write 3', 'read']);
 });
 
-test('a move cannot silently remove a third duplicate slot', async () => {
-    const { options, calls } = setup({ before: [preset(1), preset(2)] });
-    await assert.rejects(movePreset(options), /may empty another preset/);
-    assert.deepEqual(calls, ['read']);
+test('a firmware move reports no heads-up when no other slot holds the content', async () => {
+    const { options } = setup({ afterStore: [preset(3)] });
+    assert.deepEqual(await movePreset(options), { notice: null });
+});
+
+test('a move warns about a third duplicate slot the speaker emptied, and still clears the original', async () => {
+    const { options, calls } = setup({ before: [preset(1), preset(2)], afterStore: [preset(1), preset(3)], afterDelete: [preset(3)] });
+    const { notice } = await movePreset(options);
+    assert.equal(notice, 'Heads-up: Preset 2 held the same content and no longer holds it. Speakers usually keep only one copy.');
+    assert.deepEqual(calls, ['read', 'write 3', 'read', 'clear 1', 'read']);
+});
+
+test('a move warns that a third duplicate slot may still be emptied', async () => {
+    const { options, calls } = setup({ before: [preset(1), preset(2)], afterStore: [preset(2), preset(3)] });
+    const { notice } = await movePreset(options);
+    assert.equal(notice, 'Heads-up: Preset 2 also holds the same content and may end up empty. Speakers usually keep only one copy.');
+    assert.deepEqual(calls, ['read', 'write 3', 'read']);
+});
+
+test('a move with a third duplicate still rejects an unrelated slot change', async () => {
+    const other = preset(4, { ...source, Location: 's999', ItemName: 'Other' });
+    const { options, calls } = setup({ before: [preset(1), preset(2), other], afterStore: [preset(3)] });
+    await assert.rejects(movePreset(options), /did not clear the original slot/);
+    assert.deepEqual(calls, ['read', 'write 3', 'read', 'read', 'read']);
 });
 
 test('an acknowledged delete without source-clear evidence leaves the move unverified', async () => {
@@ -139,9 +159,38 @@ test('unexpected removal of a source-only preset is still unverified', async () 
     assert.deepEqual(calls, ['read', 'write 3', 'read', 'read', 'read']);
 });
 
-test('a plain save of content already stored under a different name requires using Move', async () => {
+test('a plain save of content held elsewhere is stored, and the emptied slot is expected', async () => {
     const another = { ...source, ItemName: 'WDR 2 alternate' };
     const { options, calls } = setup({ before: [preset(1, another)], afterStore: [preset(3)] });
-    await assert.rejects(verifyPresetEdit({ ...options, slot: 3, content: source, expected: null }), /Already in preset 1.*Use Move/);
-    assert.deepEqual(calls, ['read']);
+    const { notice } = await verifyPresetEdit({ ...options, slot: 3, content: source, expected: null });
+    assert.equal(notice, 'Heads-up: Preset 1 held the same content and no longer holds it. Speakers usually keep only one copy.');
+    assert.deepEqual(calls, ['read', 'write 3', 'read']);
+});
+
+test('a plain save of content held elsewhere warns when the other slot still holds it', async () => {
+    const { options, calls } = setup({ before: [preset(1), preset(5)], afterStore: [preset(1), preset(3), preset(5)] });
+    const { notice } = await verifyPresetEdit({ ...options, slot: 3, content: source, expected: null });
+    assert.equal(notice, 'Heads-up: Presets 1 and 5 also hold the same content and may end up empty. Speakers usually keep only one copy.');
+    assert.deepEqual(calls, ['read', 'write 3', 'read']);
+});
+
+test('a save with a duplicate elsewhere still rejects an unrelated slot change', async () => {
+    const other = preset(4, { ...source, Location: 's999', ItemName: 'Other' });
+    const { options, calls } = setup({ before: [preset(1), other], afterStore: [preset(3)] });
+    await assert.rejects(verifyPresetEdit({ ...options, slot: 3, content: source, expected: null }), /Preset change unverified/);
+    assert.deepEqual(calls, ['read', 'write 3', 'read', 'read', 'read']);
+});
+
+test('renaming a preset whose content sits in another slot too is stored with a heads-up', async () => {
+    const renamed = { ...source, ItemName: 'WDR 2 renamed' };
+    const { options, calls } = setup({ before: [preset(1), preset(3)], afterStore: [preset(1, null), preset(3, renamed)] });
+    const { notice } = await verifyPresetEdit({ ...options, slot: 3, content: renamed, expected: source });
+    assert.match(notice, /^Heads-up: Preset 1 held the same content/);
+    assert.doesNotMatch(notice, /Move|another slot/);
+    assert.deepEqual(calls, ['read', 'write 3', 'read']);
+});
+
+test('an edit without a duplicate elsewhere reports no heads-up', async () => {
+    const { options } = setup({ before: [], afterStore: [preset(3)] });
+    assert.deepEqual(await verifyPresetEdit({ ...options, slot: 3, content: source, expected: null }), { notice: null });
 });

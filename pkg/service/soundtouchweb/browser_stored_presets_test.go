@@ -392,3 +392,80 @@ func TestPerSlotChoiceSettlesOneButton(t *testing.T) {
 		t.Errorf("take-theirs call = %q", calls[6])
 	}
 }
+
+// Keeping ours for a button whose content the speaker also holds in another
+// button used to be refused with advice to use Move, which does not apply to
+// keeping ours (PR 865 review). It is stored now, and the heads-up stays
+// visible after this panel settles and disappears.
+func TestKeepOursWithContentHeldInAnotherSlotShowsAHeadsUp(t *testing.T) {
+	var mu sync.Mutex
+	var stores []string
+
+	ours := &models.ContentItem{Source: "TUNEIN", Location: "s3", ItemName: "Ours"}
+	bank := []models.Preset{
+		{ID: 1, ContentItem: &models.ContentItem{Source: "RADIO_BROWSER", Location: "uuid-fm4", ItemName: "Theirs"}},
+		{ID: 3, ContentItem: &models.ContentItem{Source: "TUNEIN", Location: "s3", ItemName: "Station 3"}},
+	}
+
+	server := newPlayerFixtureServer(t, storedPresetsFixtureScript, func(r chi.Router) {
+		r.Get("/api/control/devices/speaker/stored-presets/", func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			slots := []any{}
+			if len(stores) == 0 {
+				slots = append(slots, map[string]any{
+					"slot": 1,
+					"ours": map[string]any{"present": true, "source": "TUNEIN", "location": "s3", "itemName": "Ours"},
+					"theirs": map[string]any{
+						"present": true, "source": "RADIO_BROWSER", "location": "uuid-fm4", "itemName": "Theirs",
+					},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true, Data: map[string]any{
+				"available":    true,
+				"rows":         []any{storedRow(0, "1", "Ours", "TUNEIN", "ok")},
+				"unrecallable": 0, "speaker_count": 1, "disagrees": len(slots) > 0,
+				"slots": slots,
+			}})
+		})
+		r.Get("/api/control/devices/speaker/presets", func(w http.ResponseWriter, req *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			writePresetEditFixtureBank(t, w, req, bank)
+		})
+		r.Post("/api/control/devices/speaker/preset/{slot}", func(w http.ResponseWriter, req *http.Request) {
+			mu.Lock()
+			stores = append(stores, chi.URLParam(req, "slot"))
+			// The speaker keeps one copy: slot 3 empties.
+			bank = []models.Preset{{ID: 1, ContentItem: ours}}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true})
+		})
+	})
+
+	ctx := newHeadlessChromeContext(t)
+
+	var notice string
+	if err := chromedp.Do(ctx,
+		navigateFixture(server.URL+"/fixture"),
+		chromedp.WaitVisible(chromedp.CSS(`#presets .stored-presets-summary`)),
+		chromedp.Click(chromedp.CSS(`#presets .stored-presets-summary`)),
+		chromedp.WaitVisible(chromedp.CSS(`#presets .stored-presets-slot`)),
+		chromedp.Click(chromedp.CSS(`#presets .stored-presets-side:nth-child(2) .stored-presets-choose`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#presets .stored-presets') === null`),
+		textInto(chromedp.CSS(`#presets .preset-notice`), &notice),
+	); err != nil {
+		t.Fatalf("browser run: %v", err)
+	}
+
+	if !strings.Contains(notice, "Preset 3 held the same content") || strings.Contains(notice, "Move") {
+		t.Errorf("heads-up = %q, want it to name preset 3 without pointing at Move", notice)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if len(stores) != 1 || stores[0] != "1" {
+		t.Errorf("store requests = %v, want one to slot 1", stores)
+	}
+}

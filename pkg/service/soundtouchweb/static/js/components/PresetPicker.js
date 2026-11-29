@@ -11,7 +11,8 @@ const SLOTS = [1, 2, 3, 4, 5, 6];
 // state and the save feedback; what a save *does* is the caller's business.
 //
 // onSave(slot) may return a thenable for inline feedback. Its result must
-// reflect confirmation of the slot from the speaker.
+// reflect confirmation of the slot from the speaker. A `notice` on the
+// resolved value is shown as a heads-up next to the slots.
 export function PresetPicker({
     onSave,
     mappedSlot = null,
@@ -25,6 +26,7 @@ export function PresetPicker({
     const [savingSlot, setSavingSlot] = useState(null);
     const [savedSlot, setSavedSlot] = useState(null);
     const [error, setError] = useState(null);
+    const [notice, setNotice] = useState(null);
     const wrapRef = useRef(null);
     const mounted = useRef(true);
     const saving = useRef(false);
@@ -40,7 +42,10 @@ export function PresetPicker({
         if (!open) return;
 
         function onDocClick(e) {
-            if (!wrapRef.current?.contains(e.target)) setOpen(false);
+            if (!wrapRef.current?.contains(e.target)) {
+                setOpen(false);
+                setNotice(null);
+            }
         }
 
         document.addEventListener('click', onDocClick, true);
@@ -63,12 +68,20 @@ export function PresetPicker({
         clearTimeout(closeTimer.current);
         setSavedSlot(null);
         setError(null);
+        setNotice(null);
         setSavingSlot(slotId);
-        pending.then(() => {
+        pending.then(result => {
             if (!mounted.current) return;
             saving.current = false;
             setSavingSlot(null);
             setSavedSlot(slotId);
+            // A heads-up stays until the owner closes the popover; closing it
+            // after 900 ms would hide it before anyone could read it.
+            if (result?.notice) {
+                setNotice(result.notice);
+
+                return;
+            }
             closeTimer.current = setTimeout(() => {
                 setSavedSlot(null);
                 setOpen(false);
@@ -90,7 +103,7 @@ export function PresetPicker({
         <div class=${wrapClass} ref=${wrapRef}>
             <button
                 class="${buttonClass} ${isMapped ? 'mapped' : ''} ${open ? 'open' : ''}"
-                onClick=${e => { e.stopPropagation(); setOpen(o => !o); }}
+                onClick=${e => { e.stopPropagation(); setNotice(null); setOpen(o => !o); }}
                 title=${buttonTitle}
                 aria-label=${buttonTitle}
                 aria-expanded=${open ? 'true' : 'false'}
@@ -109,6 +122,7 @@ export function PresetPicker({
                         `)}
                     </div>
                     ${error && html`<div role="alert" style="color:var(--danger);font-size:.8rem;max-width:15rem">${error.message}</div>`}
+                    ${notice && html`<div class="preset-notice" role="status">${notice}</div>`}
                 </div>
             `}
         </div>

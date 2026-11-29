@@ -3516,6 +3516,72 @@ window.advanceTrack = () => show({ ...nowPlaying, Track: 'Next Song',
 	}
 }
 
+// Saving what plays into a second slot while another slot holds it is stored,
+// and the popover stays open with a heads-up instead of closing after the
+// tick: the speaker emptied the other slot, and the owner should read that.
+func TestNowPlayingStarSavesContentHeldElsewhereWithAHeadsUp(t *testing.T) {
+	const fixture = `
+import { h, render } from 'preact';
+import { NowPlaying } from '/app/static/js/components/NowPlaying.js';
+const nowPlaying = {
+  Source: 'TUNEIN', PlayStatus: 'PLAY_STATE', StationName: 'WDR 2',
+  ContentItem: { Source: 'TUNEIN', Type: 'stationurl', Location: '/v1/playback/station/s12345', ItemName: 'WDR 2', IsPresetable: true },
+};
+const presets = { Preset: [{ ID: 2, ContentItem: { Source: 'TUNEIN', Type: 'stationurl', Location: '/v1/playback/station/s12345', ItemName: 'WDR 2' } }] };
+render(h(NowPlaying, { nowPlaying, deviceId: 'speaker', physicalId: 'DEVICE1', epoch: 1, presets }), document.getElementById('fixture'));
+`
+
+	var mu sync.Mutex
+	var writes []string
+	station := &models.ContentItem{Source: "TUNEIN", Type: "stationurl", Location: "/v1/playback/station/s12345", ItemName: "WDR 2"}
+	bank := []models.Preset{{ID: 2, ContentItem: station}}
+	server := newPlayerFixtureServer(t, fixture, func(r chi.Router) {
+		r.Post("/api/control/devices/speaker/preset/{slot}", func(w http.ResponseWriter, req *http.Request) {
+			mu.Lock()
+			writes = append(writes, chi.URLParam(req, "slot"))
+			// What an ST10 does: the store into slot 5 empties slot 2.
+			bank = []models.Preset{{ID: 5, ContentItem: station}}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true})
+		})
+		r.Get("/api/control/devices/speaker/presets", func(w http.ResponseWriter, req *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			writePresetEditFixtureBank(t, w, req, bank)
+		})
+	})
+
+	ctx := newHeadlessChromeContext(t)
+	var notice string
+	var stillOpen bool
+	if err := chromedp.Do(ctx,
+		navigateFixture(server.URL+"/fixture"),
+		chromedp.WaitVisible(chromedp.CSS(`.now-playing-fav-btn`)),
+		chromedp.Click(chromedp.CSS(`.now-playing-fav-btn`)),
+		chromedp.Click(chromedp.CSS(`.preset-picker-slot:nth-child(5)`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-picker-slot.saved')?.textContent === '✓'`),
+		textInto(chromedp.CSS(`.now-playing-fav-overlay .preset-notice`), &notice),
+		// Longer than the 900 ms after which a plain save closes the popover.
+		chromedp.Sleep(1200*time.Millisecond),
+		evalInto(`document.querySelector('.now-playing-fav-overlay .preset-notice') !== null`, &stillOpen),
+	); err != nil {
+		t.Fatalf("save content held in another slot: %v", err)
+	}
+
+	if !strings.Contains(notice, "Preset 2 held the same content") {
+		t.Errorf("heads-up = %q, want it to name preset 2", notice)
+	}
+	if !stillOpen {
+		t.Error("the popover closed before the heads-up could be read")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(writes) != 1 || writes[0] != "5" {
+		t.Errorf("store requests = %v, want one to slot 5", writes)
+	}
+}
+
 // TestLibraryPagesThroughALargeFolder covers issue 583: a folder with more
 // entries than one page carries showed only the first page, with nothing to
 // say there was more. The speaker does page correctly (measured on a

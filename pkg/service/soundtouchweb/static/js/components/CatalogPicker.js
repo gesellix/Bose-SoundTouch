@@ -111,9 +111,10 @@ export function CatalogPicker({ deviceId, physicalId, epoch, slot, presets, sour
         setSaving(key);
         setError(null);
         try {
-            await verifyPresetEdit({ api, deviceId, physicalId, epoch, slot: Number(slot), content, expected,
+            const result = await verifyPresetEdit({ api, deviceId, physicalId, epoch, slot: Number(slot), content, expected,
                 isCurrent: () => mounted.current, onStatusReadback });
-            if (mounted.current) onAssigned?.(assigned);
+            // The picker closes; the parent shows any heads-up (result.notice).
+            if (mounted.current) onAssigned?.(assigned, result);
         } catch (error) {
             if (mounted.current) setError(error.message);
         } finally {
@@ -148,10 +149,10 @@ export function CatalogPicker({ deviceId, physicalId, epoch, slot, presets, sour
         setSaving(`move:${target}`);
         setError(null);
         try {
-            await movePreset({ api, deviceId, physicalId, epoch, from: Number(slot), to: target,
+            const result = await movePreset({ api, deviceId, physicalId, epoch, from: Number(slot), to: target,
                 source: confirmed?.source ?? item, destination: confirmed?.destination ?? destination,
                 isCurrent: () => mounted.current, onStatusReadback });
-            if (mounted.current) onAssigned?.(null);
+            if (mounted.current) onAssigned?.(null, result);
         } catch (err) {
             if (mounted.current) setError(err.message || 'The move could not be confirmed. Check both presets.');
         } finally {

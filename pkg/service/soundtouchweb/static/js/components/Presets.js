@@ -152,6 +152,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
     // width of the section, not the width of a tile.
     const [editingSlot, setEditingSlot] = useState(null);
     const [saveError, setSaveError] = useState(null);
+    const [saveNotice, setSaveNotice] = useState(null);
     const presetTarget = usePresetTarget(deviceId, physicalId, status?.epoch, onStatusReadback);
 
     const presets = status?.presets?.Preset ?? [];
@@ -171,9 +172,17 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
             sameContentLocation(currentSource, item.Location, currentLocation);
     }
 
-    function store(preset) {
+    // A heads-up from the last confirmed edit, shown until the next one.
+    function showNotice(result) {
+        if (presetTarget.isCurrent()) setSaveNotice(result?.notice ?? null);
+    }
+
+    async function store(preset) {
         setSaveError(null);
-        return verifyPresetEdit({ api, ...presetTarget, slot: Number(preset.ID), content: currentContent, expected: preset.ContentItem });
+        setSaveNotice(null);
+        const result = await verifyPresetEdit({ api, ...presetTarget, slot: Number(preset.ID), content: currentContent, expected: preset.ContentItem });
+        showNotice(result);
+        return result;
     }
 
     return html`
@@ -181,7 +190,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
             <h3 class="section-title">Presets</h3>
             <${StoredPresets} key=${JSON.stringify([deviceId, physicalId, status?.epoch])}
                 deviceId=${deviceId} physicalId=${physicalId} epoch=${status?.epoch} revision=${status?.revision}
-                onStatusReadback=${onStatusReadback} />
+                onStatusReadback=${onStatusReadback} onNotice=${showNotice} />
             <div class="preset-grid">
                 ${slots.map(preset => html`
                     <${PresetSlot}
@@ -202,6 +211,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                 `)}
             </div>
             ${saveError && html`<p class="settings-error" role="alert">${saveError}</p>`}
+            ${saveNotice && html`<p class="preset-notice" role="status">${saveNotice}</p>`}
             ${editingSlot !== null && html`
                 <${CatalogPicker}
                     key=${JSON.stringify([deviceId, physicalId, status?.epoch, editingSlot])}
@@ -214,7 +224,10 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                     onStatusReadback=${onStatusReadback}
                     current=${byId[editingSlot] ?? null}
                     onClose=${() => setEditingSlot(null)}
-                    onAssigned=${() => setEditingSlot(null)}
+                    onAssigned=${(_, result) => {
+                        setEditingSlot(null);
+                        showNotice(result);
+                    }}
                 />
             `}
         </div>
