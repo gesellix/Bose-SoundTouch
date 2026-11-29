@@ -401,7 +401,7 @@ should start playing the corresponding stream.
 | No space left on device during install                      | Run the cleanup in Step 2; check `df -h /mnt/nv`                                                                                                                                                                                                                  |
 | Install aborts with `ERROR: not enough free space … needed` | The installer has already pruned its own leftovers, so there is usually nothing left for you to delete. Update the installer first (it is fetched fresh from `main` by the one-liner), and if it still aborts, install an older, smaller release with `--version` |
 | `Continue without a backup? [y/N]` prompt during install    | `/mnt/nv` has room for the new binary but not also for a rollback backup. Answering `n` (the default) aborts and changes nothing. To proceed unattended, re-run with `AFTERTOUCH_FORCE_NO_BACKUP=yes` — but then keep your own copy of the current binary first   |
-| `subsystem request failed` when copying a binary with `scp` | The speakers ship no `sftp-server`; use `scp -O`                                                                                                                                                                                                                  |
+| `subsystem request failed` or `scp: Connection closed` when copying with `scp` | The speakers ship no `sftp-server`; use `scp -O`                                                                                                                                                                                                                |
 | Stereo pair lost after the install: `/getGroup` shows roles but no group ID, `/removeGroup` fails with `5550 GROUP_NO_GROUP_TO_REMOVE_ERROR` | See [A stereo pair without a group ID](#a-stereo-pair-without-a-group-id) below |
 
 For more detail see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
@@ -522,8 +522,9 @@ exit
 
 # Then, from your machine, copy the new binary straight over the old one.
 # -O is required: the speakers ship no sftp-server, and OpenSSH 9.0+ uses
-# SFTP by default, so plain `scp` fails with "subsystem request failed".
-scp -O build/soundtouch-service-linux-armv7 \
+# SFTP by default, so plain `scp` fails with "subsystem request failed" or
+# just "scp: Connection closed".
+scp -O -oHostKeyAlgorithms=+ssh-rsa build/soundtouch-service-linux-armv7 \
    root@192.0.2.1:/mnt/nv/aftertouch/aftertouch-service
 
 # Back on the speaker:
@@ -537,7 +538,7 @@ service), swap that binary too — same idea, and it lands in the same
 `/mnt/nv/aftertouch` directory Step 9 above uses:
 
 ```bash
-scp -O build/soundtouch-cli-linux-armv7 root@192.0.2.1:/mnt/nv/aftertouch/soundtouch-cli
+scp -O -oHostKeyAlgorithms=+ssh-rsa build/soundtouch-cli-linux-armv7 root@192.0.2.1:/mnt/nv/aftertouch/soundtouch-cli
 ssh -oHostKeyAlgorithms=+ssh-rsa root@192.0.2.1 chmod +x /mnt/nv/aftertouch/soundtouch-cli
 ```
 

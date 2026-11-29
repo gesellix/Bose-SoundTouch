@@ -736,7 +736,7 @@ func setupEnableSSHCmd() *cli.Command {
 				fmt.Println("On some devices sshd only starts after a restart. Next steps:")
 				fmt.Println("  1. Power-cycle the speaker (unplug it, wait a few seconds, plug it back in).")
 				fmt.Println("  2. Once it is back online, run this same command again, or just connect with:")
-				fmt.Printf("       ssh -o HostKeyAlgorithms=+ssh-rsa,ssh-dss root@%s\n", cfg.Host)
+				fmt.Printf("       ssh -oHostKeyAlgorithms=+ssh-rsa root@%s\n", cfg.Host)
 				fmt.Println("The temporary boseurls were left in place on purpose, so the restart re-triggers the unlock.")
 
 				if placeholder {
