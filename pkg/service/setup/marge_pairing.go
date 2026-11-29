@@ -137,10 +137,12 @@ func telnetReplyIsOK(resp string) bool {
 	return false
 }
 
-// FileDeviceUnderAccount moves a device's stored data from one account to the
-// account it was just paired with. Discovery does this on its own when /info
-// reports the account, but firmware 20 keeps that field empty after pairing
-// (issue 780).
+// FileDeviceUnderAccount moves a device's stored data from one account to
+// another. pair-account calls it before pairing (so the new account's /full
+// already carries the device's presets when the speaker fetches it right after
+// setMargeAccount) and again in reverse when the pairing is not confirmed.
+// Discovery moves a device on its own when /info reports the account, but
+// firmware 20 keeps that field empty after pairing (issue 780).
 //
 // Moving makes the device part of the account's /full, so whatever is stored
 // for it is what the speaker gets told it has. A device that never reported

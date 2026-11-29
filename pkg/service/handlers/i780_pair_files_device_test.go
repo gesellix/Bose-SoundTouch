@@ -74,7 +74,7 @@ type i780Env struct {
 
 // newI780Env files the device under "default", as discovery does for a speaker
 // that reports no account.
-func newI780Env(t *testing.T, speaker *i780Speaker) *i780Env {
+func newI780Env(t *testing.T, speaker http.Handler) *i780Env {
 	t.Helper()
 
 	ds := datastore.NewDataStore(t.TempDir())
