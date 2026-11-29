@@ -1012,6 +1012,14 @@ img.now-playing-source-icon { width: 28px; height: 28px; object-fit: contain; fi
     font-size: .65rem; font-weight: 600; text-transform: uppercase;
     letter-spacing: .06em; color: var(--text-dim);
 }
+/* A heads-up after a confirmed preset edit: not an error, but worth reading. */
+.preset-notice {
+    margin: -.2rem 0 .65rem;
+    color: var(--warning);
+    font-size: .78rem;
+    line-height: 1.4;
+}
+.preset-picker-overlay .preset-notice { margin: 0; max-width: 15rem; }
 .preset-picker-slots { display: flex; gap: .35rem; }
 .preset-picker-slot {
     width: 2rem; height: 2rem; border-radius: var(--radius);

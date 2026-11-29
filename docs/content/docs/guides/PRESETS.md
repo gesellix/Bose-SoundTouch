@@ -119,7 +119,7 @@ happened on. That is what makes it useful for two jobs at once.
 - **Copying between speakers.** Open the editor on the second speaker and pick
   the same entry.
 
-An entry already sitting in a slot is still listed, and says which slot it is in. Some speakers automatically empty that slot when the same content is stored elsewhere. To move such an entry, use **Move to** in the preset editor.
+An entry already sitting in a slot is still listed, and says which slot it is in. Picking it saves it anyway, but speakers usually keep only one copy: storing the same content in a second slot can empty the first one (an ST10 on firmware 27.0.6 does). The player saves it and shows a heads-up naming the other slot, so an emptied slot is no surprise. Renaming a preset whose content sits in another slot too gets the same heads-up. To move an entry on purpose, use **Move to** in the preset editor.
 
 Preset edits are checked against a fresh reading from the selected speaker. When speakers share presets through an account, subsequent account updates can still change their banks.
 

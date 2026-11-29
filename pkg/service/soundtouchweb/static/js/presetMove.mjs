@@ -127,6 +127,34 @@ async function editBank({ api, deviceId, physicalId, epoch, isCurrent, onStatusR
 
 const validSlot = slot => Number.isInteger(slot) && slot >= 1 && slot <= 6;
 
+// Speakers usually keep one copy of a content item: storing it in one slot
+// can empty another slot that holds it (an ST10 on firmware 27.0.6 does).
+// That is not refused, since the owner asked for this content here. They are
+// told what to expect, and the other slot's change counts as part of the
+// expected outcome when the edit is verified.
+function duplicateSlots(item, bank, ...excluded) {
+    return bank.flatMap((entry, slot) => !excluded.includes(slot) && samePresetIdentity(item, entry) ? [slot] : []);
+}
+
+function slotList(slots) {
+    const names = slots.length === 1 ? `preset ${slots[0]}`
+        : `presets ${slots.slice(0, -1).join(', ')} and ${slots.at(-1)}`;
+    return names[0].toUpperCase() + names.slice(1);
+}
+
+// Worded for every edit that stores content (save, rename, keep ours, move):
+// none of them names where the content goes, only what happens elsewhere.
+function duplicateNotice(item, duplicates, bank) {
+    if (!duplicates.length) return null;
+    const holds = slots => slots.length === 1 ? 'holds' : 'hold';
+    const kept = duplicates.filter(slot => samePresetIdentity(item, bank[slot]));
+    const gone = duplicates.filter(slot => !kept.includes(slot));
+    const parts = [];
+    if (gone.length) parts.push(`${slotList(gone)} held the same content and no longer ${holds(gone)} it.`);
+    if (kept.length) parts.push(`${slotList(kept)} also ${holds(kept)} the same content and may end up empty.`);
+    return `Heads-up: ${parts.join(' ')} Speakers usually keep only one copy.`;
+}
+
 export async function movePreset({ from, to, source, destination, isCurrent, ...target }) {
     if (!validSlot(from) || !validSlot(to) || from === to) {
         throw new Error('Choose a different preset slot.');
@@ -139,14 +167,16 @@ export async function movePreset({ from, to, source, destination, isCurrent, ...
             throw new Error('The source or destination preset changed. Reopen the editor before moving it.');
         }
         const needsWrite = !samePreset(item, before[to], true);
-        if (needsWrite && before.some((entry, slot) => slot !== from && slot !== to && samePresetIdentity(item, entry))) {
-            throw new Error('The speaker may empty another preset with the same content. Clear that duplicate explicitly before moving.');
-        }
+        // A third slot with the same content may be emptied by the store. The
+        // original slot is only cleared once the destination holds the item,
+        // so warning instead of refusing never leaves the content nowhere.
+        const duplicates = needsWrite ? duplicateSlots(item, before, from, to) : [];
+        const unchanged = (reference, bank, slot) => duplicates.includes(slot) || samePreset(reference[slot], bank[slot]);
         const saveError = needsWrite ? await write(to, item) : null;
         const saved = await waitForBank(bank => samePreset(item, bank[to], true) &&
-            before.every((entry, slot) => slot === to || samePreset(entry, bank[slot]) || (slot === from && !bank[slot])));
+            before.every((_, slot) => slot === to || unchanged(before, bank, slot) || (slot === from && !bank[slot])));
         if (!saved || !isCurrent()) throw unverified('Move unverified. The player did not clear the original slot. Check both presets.', saveError);
-        if (!saved[from]) return;
+        if (!saved[from]) return { notice: duplicateNotice(item, duplicates, saved) };
 
         let clearError;
         try {
@@ -154,12 +184,16 @@ export async function movePreset({ from, to, source, destination, isCurrent, ...
         } catch (error) {
             throw unverified('The destination was saved, but clearing the original slot was rejected. Check both presets.', error);
         }
-        if (!await waitForBank(bank => !bank[from] && saved.every((entry, slot) => slot === from || samePreset(entry, bank[slot])))) {
+        const cleared = await waitForBank(bank => !bank[from] && saved.every((_, slot) => slot === from || unchanged(saved, bank, slot)));
+        if (!cleared) {
             throw unverified('The destination was saved, but clearing the original slot is unverified. Check both presets.', clearError);
         }
+        return { notice: duplicateNotice(item, duplicates, cleared) };
     });
 }
 
+// Resolves with { notice } once the speaker reports the change. The notice is
+// null, or tells that another slot held the same content (see duplicateSlots).
 export async function verifyPresetEdit({ slot, content, expected, ...target }) {
     if (!validSlot(slot)) throw new Error('Choose a valid preset slot.');
     const item = presetContent(content);
@@ -171,14 +205,14 @@ export async function verifyPresetEdit({ slot, content, expected, ...target }) {
         if (!samePreset(presetContent(expected), before[slot])) {
             throw new Error('The preset changed. Reopen the editor before editing it.');
         }
-        if (samePreset(item, before[slot], true)) return;
-        const duplicates = before.flatMap((entry, index) => index !== slot && samePresetIdentity(item, entry) ? [index] : []);
-        if (duplicates.length) {
-            throw new Error(`Already in preset ${duplicates.join(', ')}. Saving to another slot can empty the existing preset. Use Move in the preset editor.`);
-        }
+        if (samePreset(item, before[slot], true)) return { notice: null };
+        const duplicates = duplicateSlots(item, before, slot);
         const writeError = await write(slot, item);
+        // Only the slots that held the same content may change with it. Any
+        // other change leaves the edit unverified.
         const confirmed = await waitForBank(bank => samePreset(item, bank[slot], true) &&
-            before.every((entry, index) => index === slot || samePreset(entry, bank[index])));
+            before.every((entry, index) => index === slot || duplicates.includes(index) || samePreset(entry, bank[index])));
         if (!confirmed) throw unverified('Preset change unverified. Check the speaker before trying again.', writeError);
+        return { notice: duplicateNotice(item, duplicates, confirmed) };
     });
 }

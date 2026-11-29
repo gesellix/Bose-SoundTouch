@@ -88,7 +88,7 @@ func TestPresetSlotFillsFromTheCatalog(t *testing.T) {
 
 	ctx := newHeadlessChromeContext(t)
 
-	var occupiedMeta string
+	var occupiedMeta, notice string
 	var filtered int
 
 	if err := chromedp.Do(ctx,
@@ -105,10 +105,6 @@ func TestPresetSlotFillsFromTheCatalog(t *testing.T) {
 		evalInto(`Array.from(document.querySelectorAll('#presets .catalog-entry-meta'))
 			.map(e => e.textContent).find(t => t.includes('WDR 2') || t.includes('TuneIn')) || ''`, &occupiedMeta),
 
-		// Storing that same content can silently empty the original slot.
-		chromedp.Click(chromedp.CSS(`#presets .catalog-picker-list li:nth-child(2) .catalog-entry`)),
-		chromedp.Poll[chromedp.Void](`document.querySelector('.catalog-picker [role="alert"]')?.textContent.includes('Use Move')`),
-
 		// The filter narrows the list rather than reloading it.
 		chromedp.SendKeys(chromedp.CSS(`#presets .catalog-picker-filter`), "FM4"),
 		chromedp.Poll[chromedp.Void](`document.querySelectorAll('#presets .catalog-entry').length === 1`),
@@ -116,10 +112,16 @@ func TestPresetSlotFillsFromTheCatalog(t *testing.T) {
 
 		chromedp.Click(chromedp.CSS(`#presets .catalog-entry`)),
 
-		// A filled slot closes the picker.
+		// A filled slot closes the picker. FM4 sits in no other slot, so
+		// there is nothing to warn about.
 		chromedp.Poll[chromedp.Void](`document.querySelector('#presets .catalog-picker') === null`),
+		evalInto(`document.querySelector('#presets .preset-notice')?.textContent ?? ''`, &notice),
 	); err != nil {
 		t.Fatalf("browser run: %v", err)
+	}
+
+	if notice != "" {
+		t.Errorf("expected no heads-up for content in no other slot, got %q", notice)
 	}
 
 	if !strings.Contains(occupiedMeta, "in preset 1") {
@@ -141,6 +143,78 @@ func TestPresetSlotFillsFromTheCatalog(t *testing.T) {
 		if !strings.Contains(stored[0], want) {
 			t.Errorf("preset write %q should contain %q", stored[0], want)
 		}
+	}
+}
+
+// TestPresetSlotSavesContentHeldElsewhereWithAHeadsUp: picking an entry that
+// already sits in another slot stores it (the owner asked for it there), and
+// says that the speaker emptied the other slot, so that is no surprise. The
+// emptied slot is the expected outcome, not an unverified change.
+func TestPresetSlotSavesContentHeldElsewhereWithAHeadsUp(t *testing.T) {
+	var mu sync.Mutex
+	var stored []string
+
+	server := newPlayerFixtureServer(t, catalogFixtureScript, func(r chi.Router) {
+		r.Get("/api/control/catalog", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true, Data: map[string]any{
+				"available": true,
+				"entries": []any{
+					map[string]any{
+						"source": "TUNEIN", "location": "s12345", "name": "WDR 2",
+						"origin": "preset", "last_seen": "2026-09-20T12:00:00Z",
+					},
+				},
+			}})
+		})
+		r.Post("/api/control/devices/speaker/preset/{slot}", func(w http.ResponseWriter, req *http.Request) {
+			body, _ := io.ReadAll(req.Body)
+			mu.Lock()
+			stored = append(stored, chi.URLParam(req, "slot")+" "+string(body))
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true})
+		})
+		r.Get("/api/control/devices/speaker/presets", func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if len(stored) == 0 {
+				writePresetFixtureBank(w, catalogSlotOne)
+				return
+			}
+			// What an ST10 does: the store into slot 2 empties slot 1.
+			writePresetFixtureBank(w, `{"ID":2,"ContentItem":{"Source":"TUNEIN","Location":"s12345","ItemName":"WDR 2"}}`)
+		})
+	})
+
+	ctx := newHeadlessChromeContext(t)
+
+	var notice, alert string
+	if err := chromedp.Do(ctx,
+		navigateFixture(server.URL+"/fixture"),
+		chromedp.WaitVisible(chromedp.CSS(`#presets .preset-slot-wrap:nth-child(2) .preset-edit-btn`)),
+		chromedp.Click(chromedp.CSS(`#presets .preset-slot-wrap:nth-child(2) .preset-edit-btn`)),
+		chromedp.WaitVisible(chromedp.CSS(`#presets .catalog-entry`)),
+		chromedp.Click(chromedp.CSS(`#presets .catalog-entry`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#presets .catalog-picker') === null`),
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('#presets .preset-notice')`),
+		textInto(chromedp.CSS(`#presets .preset-notice`), &notice),
+		evalInto(`document.querySelector('#presets [role="alert"]')?.textContent ?? ''`, &alert),
+	); err != nil {
+		t.Fatalf("browser run: %v", err)
+	}
+
+	if !strings.Contains(notice, "Preset 1 held the same content") {
+		t.Errorf("expected a heads-up naming preset 1, got %q", notice)
+	}
+
+	if alert != "" {
+		t.Errorf("expected no error for the expected change, got %q", alert)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if len(stored) != 1 || !strings.HasPrefix(stored[0], "2 {") {
+		t.Fatalf("expected exactly one write to preset 2, got %v", stored)
 	}
 }
 
