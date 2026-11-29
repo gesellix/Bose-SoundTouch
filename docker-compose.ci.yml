@@ -88,6 +88,33 @@ services:
       retries: 30
       start_period: 3s
 
+  # A fake ST10 (firmware 27.0.6) for pair_account_live.http: the service
+  # reaches it by the IP its /info reports, as it reaches real speakers, and
+  # after /setMargeAccount it registers with the new account and applies the
+  # presets from that account's /full (see pkg/testutils/speaker).
+  speaker-mock:
+    image: golang:1.27.4-alpine
+    container_name: speaker-mock
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: go run ./cmd/mock-speaker/main.go -port 8090
+    environment:
+      - SPEAKER_DEVICE_ID=B05ECAF1
+      - SPEAKER_NAME=SoundTouch-10 Live
+      - SPEAKER_ACCOUNT=7654323
+      - SPEAKER_MARGE_URL=http://soundtouch-service:8000
+    ports:
+      - "8094:8090"
+    networks:
+      - soundtouch-test-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8090/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+
 networks:
   soundtouch-test-net:
     name: soundtouch-test-net
