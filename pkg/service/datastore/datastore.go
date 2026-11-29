@@ -2150,9 +2150,18 @@ func (ds *DataStore) RemoveDeviceDir(account, device string) error {
 	return ds.RemoveDevice(account, device)
 }
 
-// MoveDevice atomically moves a device directory from one account to another
-// on the same filesystem. If the target account directory doesn't exist it is
-// created. Returns an error if the rename fails (leaving the source intact).
+// MoveDevice moves a device directory from one account to another on the same
+// filesystem. If the target account directory doesn't exist it is created.
+//
+// When the device already has a directory under the target account, the two
+// are merged: every file of the source replaces the file of the same name in
+// the target, files only the target has stay, and the source directory is
+// removed. The target can exist because the speaker registers itself with
+// its new account (POST /streaming/account/{account}/device) as soon as it is
+// paired, which writes a DeviceInfo.xml carrying only ID, name and MAC. The
+// source holds the device's real data (presets, recents, sources and the full
+// device info), so it wins. A plain rename would fail with "file exists" and
+// leave the device split across two accounts.
 func (ds *DataStore) MoveDevice(oldAccount, newAccount, deviceID string) error {
 	ds.fileMutex.Lock()
 	defer ds.fileMutex.Unlock()
@@ -2165,7 +2174,35 @@ func (ds *DataStore) MoveDevice(oldAccount, newAccount, deviceID string) error {
 		return err
 	}
 
-	return ds.rootRename(oldDir, newDir)
+	if !ds.rootExists(newDir) {
+		return ds.rootRename(oldDir, newDir)
+	}
+
+	return ds.mergeDeviceDirNoLock(oldDir, newDir)
+}
+
+// mergeDeviceDirNoLock moves every file of oldDir into newDir, replacing files
+// of the same name, then removes oldDir. Device directories hold files only;
+// a subdirectory is refused rather than silently dropped.
+func (ds *DataStore) mergeDeviceDirNoLock(oldDir, newDir string) error {
+	entries, err := ds.rootReadDir(oldDir)
+	if err != nil {
+		return err
+	}
+
+	for _, e := range entries {
+		if e.IsDir() {
+			return fmt.Errorf("merge %s into %s: unexpected subdirectory %s", oldDir, newDir, e.Name())
+		}
+	}
+
+	for _, e := range entries {
+		if err := ds.rootRename(filepath.Join(oldDir, e.Name()), filepath.Join(newDir, e.Name())); err != nil {
+			return err
+		}
+	}
+
+	return ds.rootRemove(oldDir)
 }
 
 // DeduceSourceIDs updates the source IDs in the given slice by deducing them from recents and presets.
