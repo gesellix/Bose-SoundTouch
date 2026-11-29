@@ -600,6 +600,52 @@ func TestRecordActivity_DetailRoundTrips(t *testing.T) {
 	}
 }
 
+// A speaker registers itself with its new account right after pairing, which
+// creates a device folder holding only a sparse DeviceInfo.xml. Moving the
+// device's real data there must merge, not fail with "file exists".
+func TestMoveDeviceMergesIntoAnExistingTargetFolder(t *testing.T) {
+	ds := NewDataStore(t.TempDir())
+
+	const deviceID = "AABBCCDDEE01"
+
+	full := &models.ServiceDeviceInfo{DeviceID: deviceID, AccountID: "old", Name: "Kitchen", IPAddress: "192.0.2.10", FirmwareVersion: "27.0.6"}
+	if err := ds.SaveDeviceInfo("old", deviceID, full); err != nil {
+		t.Fatalf("SaveDeviceInfo old: %v", err)
+	}
+
+	presets := []models.ServicePreset{{ID: "1", ServiceContentItem: models.ServiceContentItem{Name: "Radio Preset", ContentItemType: "stationurl"}}}
+	if err := ds.SavePresets("old", deviceID, presets); err != nil {
+		t.Fatalf("SavePresets: %v", err)
+	}
+
+	sparse := &models.ServiceDeviceInfo{DeviceID: deviceID, AccountID: "new", Name: "Kitchen"}
+	if err := ds.SaveDeviceInfo("new", deviceID, sparse); err != nil {
+		t.Fatalf("SaveDeviceInfo new: %v", err)
+	}
+
+	if err := ds.MoveDevice("old", "new", deviceID); err != nil {
+		t.Fatalf("MoveDevice into an existing folder: %v", err)
+	}
+
+	moved, err := ds.GetPresets("new", deviceID)
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("presets after merge = %+v (err %v), want the moved one", moved, err)
+	}
+
+	info, err := ds.GetExactDeviceInfo("new", deviceID)
+	if err != nil {
+		t.Fatalf("GetExactDeviceInfo: %v", err)
+	}
+
+	if info.FirmwareVersion != "27.0.6" || info.IPAddress != "192.0.2.10" {
+		t.Errorf("device info after merge = %+v, want the full record from the source", info)
+	}
+
+	if ds.rootExists(ds.AccountDeviceDir("old", deviceID)) {
+		t.Error("source folder still exists after the merge")
+	}
+}
+
 func TestMoveDeviceMigratesData(t *testing.T) {
 	tempDir := t.TempDir()
 	ds := NewDataStore(tempDir)
