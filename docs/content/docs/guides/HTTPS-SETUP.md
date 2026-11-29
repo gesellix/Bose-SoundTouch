@@ -142,7 +142,7 @@ If you need to inject the CA manually (e.g. without the web UI migration flow):
 scp data/certs/ca.crt root@<SPEAKER-IP>:/tmp/
 
 # Make the filesystem writable and append the CA to the trust store
-ssh root@<SPEAKER-IP> "(rw || mount -o remount,rw /) && cat /tmp/ca.crt >> /etc/pki/tls/certs/ca-bundle.crt"
+ssh root@<SPEAKER-IP> "mount -o remount,rw / && cat /tmp/ca.crt >> /etc/pki/tls/certs/ca-bundle.crt"
 ```
 
 ---
