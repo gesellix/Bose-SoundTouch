@@ -26,12 +26,12 @@ async function checkedReq(url, opts = {}) {
     try {
         response = await r.json();
     } catch (_) {
-        throw Object.assign(new Error(`Request failed (${r.status})`), { definitive });
+        throw Object.assign(new Error(`Request failed (${r.status})`), { definitive, status: r.status });
     }
     if (!r.ok || response?.success === false) {
         throw Object.assign(
             new Error(response?.error || `Request failed (${r.status})`),
-            { definitive },
+            { definitive, status: r.status },
         );
     }
     return response;
