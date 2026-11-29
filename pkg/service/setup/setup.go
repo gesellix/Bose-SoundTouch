@@ -43,6 +43,12 @@ const (
 	MigrationMethodTelnet MigrationMethod = "telnet"
 )
 
+// remountRootRW makes the speaker's root filesystem writable. The firmware
+// mounts it read-only after boot. The speakers' `rw` shortcut is only an
+// alias in /home/root/.profile for interactive shells, so it doesn't exist
+// for commands sent over SSH; call mount directly.
+const remountRootRW = "mount -o remount,rw /"
+
 // SoundTouchSdkPrivateCfgPath is the path to the speaker's private configuration file on device.
 const SoundTouchSdkPrivateCfgPath = "/opt/Bose/etc/SoundTouchSdkPrivateCfg.xml"
 
@@ -950,7 +956,7 @@ func (m *Manager) MigrateSpeaker(deviceIP, targetURL, proxyURL string, options m
 	// 0b. Pre-flight check for SSH /rw permissions
 	client := m.NewSSH(deviceIP)
 
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 	if rwTest, rwErr := client.Run(rwCmd); rwErr != nil {
 		return logs, fmt.Errorf("pre-flight check failed: cannot gain write access (cmd: %s, output: %s): %w", rwCmd, rwTest, rwErr)
 	}
@@ -1260,7 +1266,7 @@ func (m *Manager) BackupConfigOffDevice(deviceIP string) error {
 func (m *Manager) BackupConfig(deviceIP string) (string, error) {
 	client := m.NewSSH(deviceIP)
 	remotePath := SoundTouchSdkPrivateCfgPath
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	// Check if .original already exists
 	if _, err := client.Run(fmt.Sprintf("[ -f %s.original ]", remotePath)); err == nil {
@@ -1301,7 +1307,7 @@ func (m *Manager) BackupConfig(deviceIP string) (string, error) {
 // It tries to create an empty file in one of the known valid locations.
 func (m *Manager) EnsureRemoteServices(deviceIP string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	// Try locations in order of preference
 	locations := []string{
@@ -1365,7 +1371,7 @@ func (m *Manager) RestoreCABundleFromOriginal(deviceIP string) error {
 	bundlePath := "/etc/pki/tls/certs/ca-bundle.crt"
 	client := m.NewSSH(deviceIP)
 
-	if _, err := client.Run("(rw || mount -o remount,rw /)"); err != nil {
+	if _, err := client.Run(remountRootRW); err != nil {
 		return fmt.Errorf("remount rw: %w", err)
 	}
 
@@ -1424,7 +1430,7 @@ func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (strin
 	}
 
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	var logs string
 
@@ -1527,7 +1533,7 @@ func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (strin
 
 func (m *Manager) migrateViaHosts(deviceIP, targetURL string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	var logs string
 
@@ -1695,7 +1701,7 @@ func (m *Manager) verifyHosts(client SSHClient, domains []string, hostIP, device
 
 func (m *Manager) migrateViaResolvConf(deviceIP, targetURL string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	var logs string
 
@@ -1959,7 +1965,7 @@ func (m *Manager) RevertMigration(deviceIP string) (string, error) {
 
 	defer func() { _ = client.Close() }()
 
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	var logs string
 
@@ -2226,7 +2232,7 @@ func (m *Manager) revertCACert(client SSHClient, rwCmd string) string {
 // RemoveRemoteServices removes remote services from the device by deleting the known remote_services files.
 func (m *Manager) RemoveRemoteServices(deviceIP string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	locations := []string{
 		"/etc/remote_services",
@@ -2293,7 +2299,7 @@ func (m *Manager) Reboot(deviceIP string, method RebootMethod) (string, error) {
 
 func (m *Manager) rebootViaSSH(deviceIP string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	fmt.Printf("Rebooting speaker at %s via SSH\n", deviceIP)
 
@@ -2366,7 +2372,7 @@ const CALabel = "# AfterTouch"
 // TestHostsRedirection performs a preliminary check to see if /etc/hosts redirection works.
 func (m *Manager) TestHostsRedirection(deviceIP, targetURL string) (string, error) {
 	client := m.NewSSH(deviceIP)
-	rwCmd := "(rw || mount -o remount,rw /)"
+	rwCmd := remountRootRW
 
 	hostIP, parsedURL, err := m.parseTargetURLAndResolveIP(targetURL, client)
 	if err != nil {
