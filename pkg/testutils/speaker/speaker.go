@@ -17,6 +17,17 @@
 // it the right list. GET /mock/state is test-only: it reports the outcome of
 // the last pairing sequence and can wait for one still in flight, since the
 // sequence runs after /setMargeAccount has answered.
+//
+// The mock is meant to grow. Whenever a hardware session pins down how a
+// speaker behaves, add that behaviour here together with an .http test, so
+// the suite stays a high-level reference of speaker behaviour rather than of
+// what the service hopes speakers do. Candidates observed so far (ST10, FW
+// 27.0.6, 2026-11-29): storing content that another preset already holds
+// moves it (the other slot empties, and the speaker DELETEs and PUTs the
+// slots to Marge about a second later); every preset change is followed by
+// a presetsUpdated event carrying the full list; a STORED_MUSIC preset
+// stored with type="track" reads back unchanged. Keep each addition small
+// and note the model, firmware and date it was observed on.
 package speaker
 
 import (
