@@ -37,13 +37,13 @@ and fails the test, so this checklist can't silently drift from the code.
 
 | Method      | Route                                              | Status(es) observed | Covered by                                                   | State                                              |
 |-------------|----------------------------------------------------|---------------------|--------------------------------------------------------------|----------------------------------------------------|
-| GET         | `/streaming/account/{a}/full`                      | 200, 304            | `get_full_account.http`, `get_full_account_conditional.http` | ✅                                                  |
+| GET         | `/streaming/account/{a}/full`                      | 200, 304            | `get_full_account.http`, `get_full_account_conditional.http`, `pair_account_full.http` | ✅                                                  |
 | GET         | `/streaming/account/{a}/devices`                   | 200                 | `get_account_devices.http`                                   | ✅                                                  |
 | GET         | `/streaming/account/{a}/sources`                   | 200                 | `get_account_sources.http`                                   | ✅                                                  |
 | GET         | `/streaming/account/{a}/presets/all`               | 200                 | `get_account_presets.http`                                   | ✅                                                  |
 | GET         | `/streaming/account/{a}/provider_settings`         | 200                 | `get_provider_settings.http`                                 | ✅                                                  |
 | POST        | `/streaming/account` (+ `/login`)                  | 201/200             | `create_account.http`                                        | ✅                                                  |
-| POST        | `/streaming/account/{a}/device/`                   | 201                 | `register_device.http`                                       | ✅                                                  |
+| POST        | `/streaming/account/{a}/device/`                   | 201                 | `register_device.http`, `pair_account_full.http`             | ✅                                                  |
 | PUT         | `/streaming/account/{a}/device/{d}`                | 200, 401            | `rename_device.http`                                         | 〰️ (401 gap)                                       |
 | DELETE      | `/streaming/account/{a}/device/{d}`                | 200                 | `unregister_device.http`                                     | ✅                                                  |
 | GET         | `/streaming/account/{a}/device/{d}/group/`         | 200                 | `get_group.http`                                             | ✅                                                  |
@@ -85,6 +85,21 @@ and fails the test, so this checklist can't silently drift from the code.
 | GET         | `/ced/soundtouch/.../index.xml`                    | 200                 | `get_ced_index.http`                                         | ✅ (absent paths 404)                               |
 | POST        | `/oauth/device/{d}/.../15/token/cs3`               | 200                 | `post_oauth_token.http`                                      | ✅                                                  |
 | POST        | `/oauth/device/{d}/.../20/token/cs1`               | 200                 | `post_oauth_token_amazon.http`                               | ✅                                                  |
+
+## Speaker sequences (hardware-observed flows)
+
+Some contracts are not one route but the order in which the speaker calls
+several. These files replay such a sequence and assert what the speaker acts
+on.
+
+| Sequence | Covered by | Observed |
+|----------|------------|----------|
+| After `setMargeAccount` to a new account: POST `/streaming/account/{a}/device`, then GET `/streaming/account/{a}/full`, whose embedded presets the speaker applies to its buttons (an empty list clears them) | `pair_account_full.http` | ST10, FW 27.0.6, 2026-11-29 (PR 843) |
+
+`pair_account_full.http` starts from a device AfterTouch already holds under
+the account. The pair-account move that produces that state reads the live
+speaker over `:8090`, which the suite has no mock for; it is covered by the Go
+tests in `pkg/service/handlers/i780_pair_files_device_test.go`.
 
 ## App / provisioning surface (app-called, not the speaker data-plane)
 

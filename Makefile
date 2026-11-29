@@ -267,6 +267,7 @@ test-http-client:
 		/workdir/post_musicprovider_is_eligible.http \
 		/workdir/get_full_account.http \
 		/workdir/get_full_account_conditional.http \
+		/workdir/pair_account_full.http \
 		/workdir/create_group.http \
 		/workdir/get_group.http \
 		/workdir/delete_group.http \
