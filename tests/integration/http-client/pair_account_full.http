@@ -1,0 +1,178 @@
+### Speaker sequence right after setMargeAccount to a new account
+#
+# Hardware session 2026-11-29 (ST10, firmware 27.0.6): as soon as the
+# speaker accepts setMargeAccount for a new account, it registers itself with
+# that account (POST /streaming/account/{account}/device) and immediately
+# fetches the account's /full. It then applies the presets embedded there for
+# its own device ("last list wins"): an empty <presets> in /full empties the
+# speaker's buttons.
+#
+# pair-account (PR 843) therefore files the device under the new account,
+# with the speaker's own presets stored, before it sends setMargeAccount. That
+# move needs a real speaker (it reads the live presets over :8090), so it is
+# covered by the Go tests in pkg/service/handlers/i780_pair_files_device_test.go.
+# This file pins the speaker-facing half: given a device AfterTouch already
+# holds under the account, with presets and full device info, the speaker's
+# minimal registration POST must not thin out that record, and the /full the
+# speaker reads next must carry the presets.
+#
+# Uses its own account and device (pairedAccountId / pairedDeviceId) so it
+# neither depends on nor disturbs the main accountId / deviceId flow. Every
+# step is idempotent, so it passes on a reused testdata dir as well.
+
+### 1. Setup: the device is filed under the account
+POST {{host}}/streaming/account/{{pairedAccountId}}/device
+User-Agent: Bose_Lisa/27.0.6
+Content-Type: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+<?xml version="1.0" encoding="UTF-8" ?><device deviceid="{{pairedDeviceId}}"><name>{{pairedDeviceName}}</name><macaddress>{{pairedDeviceId}}</macaddress></device>
+
+> {%
+    client.test("Device filed under the paired account", function() {
+        client.assert(response.status === 201, "Response status is not 201 but " + response.status);
+    });
+%}
+
+### 2. Setup: full device info (power_on carries serials, firmware, product, IP)
+POST {{host}}/streaming/support/power_on
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+Content-Type: application/vnd.bose.streaming-v1.2+xml
+
+<?xml version="1.0" encoding="UTF-8" ?><device-data><device id="{{pairedDeviceId}}"><serialnumber>{{pairedSerialNumber}}</serialnumber><firmware-version>27.0.6.46330.5043500 epdbuild.trunk.hepdswbld04.2022-08-04T11:20:29</firmware-version><product product_code="{{productCode}}" type="5"><serialnumber>{{pairedProductSerialNumber}}</serialnumber></product></device><diagnostic-data><device-landscape><rssi>Excellent</rssi><gateway-ip-address>{{gatewayIp}}</gateway-ip-address><macaddresses><macaddress>{{pairedDeviceId}}</macaddress></macaddresses><ip-address>{{pairedDeviceIp}}</ip-address><network-connection-type>Wireless</network-connection-type></device-landscape><network-landscape><network-data xmlns="http://www.Bose.com/Schemas/2012-12/NetworkMonitor/" /></network-landscape></diagnostic-data></device-data>
+
+> {%
+    client.test("power_on accepted", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+    });
+%}
+
+### 3. Setup: stored preset 1
+PUT {{host}}/streaming/account/{{pairedAccountId}}/device/{{pairedDeviceId}}/preset/1
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+Content-Type: application/vnd.bose.streaming-v1.2+xml
+
+<?xml version="1.0" encoding="UTF-8" ?><preset buttonNumber="1"><sourceid>TUNEIN</sourceid><name>SMOOTH JAZZ</name><username>SMOOTH JAZZ</username><location>/v1/playback/station/s166521</location><contentItemType>stationurl</contentItemType><containerArt>https://cdn-profiles.tunein.com/s166521/images/logod.png</containerArt></preset>
+
+> {%
+    client.test("Preset 1 stored", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+    });
+%}
+
+### 4. Setup: stored preset 2
+PUT {{host}}/streaming/account/{{pairedAccountId}}/device/{{pairedDeviceId}}/preset/2
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+Content-Type: application/vnd.bose.streaming-v1.2+xml
+
+<?xml version="1.0" encoding="UTF-8" ?><preset buttonNumber="2"><sourceid>TUNEIN</sourceid><name>JAZZ RADIO</name><username>JAZZ RADIO</username><location>/v1/playback/station/s24896</location><contentItemType>stationurl</contentItemType><containerArt>https://cdn-profiles.tunein.com/s24896/images/logod.png</containerArt></preset>
+
+> {%
+    client.test("Preset 2 stored", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+    });
+%}
+
+### 5. Speaker, right after setMargeAccount: registers with the new account
+# The body carries only ID, name and MAC, exactly as on hardware.
+POST {{host}}/streaming/account/{{pairedAccountId}}/device
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Content-Type: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+<?xml version="1.0" encoding="UTF-8" ?><device deviceid="{{pairedDeviceId}}"><name>{{pairedDeviceName}}</name><macaddress>{{pairedDeviceId}}</macaddress></device>
+
+> {%
+    client.test("Registration accepted", function() {
+        client.assert(response.status === 201, "Response status is not 201 but " + response.status);
+        client.assert(response.contentType.mimeType === "application/vnd.bose.streaming-v1.2+xml", "Unexpected content type " + response.contentType.mimeType);
+        client.assert(response.headers.valueOf("Location").includes("/account/" + client.variables.environment.get("pairedAccountId") + "/device/" + client.variables.environment.get("pairedDeviceId")), "Location header should point to the device under the paired account");
+    });
+
+    client.test("Registration keeps the stored IP", function() {
+        var device = response.body.getElementsByTagName("device")[0];
+        var ip = device.getElementsByTagName("ipaddress")[0].textContent;
+        var expected = client.variables.environment.get("pairedDeviceIp");
+        client.assert(ip === expected, "ipaddress should stay " + expected + " (from power_on) but is '" + ip + "'");
+    });
+%}
+
+### 6. Speaker, immediately after: GET /full and apply its own presets from it
+GET {{host}}/streaming/account/{{pairedAccountId}}/full
+User-Agent: Bose_Lisa/27.0.6
+Accept: application/vnd.bose.streaming-v1.2+xml
+Authorization: Bearer {{token}}
+
+> {%
+    function findDevice(body, deviceId) {
+        var devices = body.getElementsByTagName("device");
+        for (var i = 0; i < devices.length; i++) {
+            if (devices[i].getAttribute("deviceid") === deviceId) {
+                return devices[i];
+            }
+        }
+        return null;
+    }
+
+    function childText(parent, tag) {
+        var children = parent.childNodes;
+        for (var i = 0; i < children.length; i++) {
+            if (children[i].nodeName === tag) {
+                return children[i].textContent;
+            }
+        }
+        return null;
+    }
+
+    var deviceId = client.variables.environment.get("pairedDeviceId");
+
+    client.test("Request executed successfully", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+    });
+
+    client.test("/full lists the device under the account", function() {
+        var account = response.body.getElementsByTagName("account")[0];
+        client.assert(account.getAttribute("id") === client.variables.environment.get("pairedAccountId"), "Wrong account id " + account.getAttribute("id"));
+        client.assert(findDevice(response.body, deviceId) !== null, "Device " + deviceId + " missing from /full");
+    });
+
+    client.test("/full embeds the stored presets (an empty list would clear the speaker's buttons)", function() {
+        var device = findDevice(response.body, deviceId);
+        var presets = device.getElementsByTagName("presets")[0];
+        client.assert(presets !== undefined && presets !== null, "Missing <presets> element");
+
+        var list = presets.getElementsByTagName("preset");
+        client.assert(list.length === 2, "Expected the 2 stored presets, got " + list.length);
+
+        var byButton = {};
+        for (var i = 0; i < list.length; i++) {
+            byButton[list[i].getAttribute("buttonNumber")] = list[i];
+        }
+        client.assert(byButton["1"] !== undefined, "Preset 1 missing");
+        client.assert(byButton["2"] !== undefined, "Preset 2 missing");
+        client.assert(childText(byButton["1"], "location") === "/v1/playback/station/s166521", "Preset 1 location wrong: " + childText(byButton["1"], "location"));
+        client.assert(childText(byButton["2"], "location") === "/v1/playback/station/s24896", "Preset 2 location wrong: " + childText(byButton["2"], "location"));
+        client.assert(childText(byButton["1"], "name") === "SMOOTH JAZZ", "Preset 1 name wrong");
+        client.assert(childText(byButton["2"], "name") === "JAZZ RADIO", "Preset 2 name wrong");
+    });
+
+    client.test("/full keeps the richer device info the registration POST did not carry", function() {
+        var device = findDevice(response.body, deviceId);
+        client.assert(childText(device, "name") === client.variables.environment.get("pairedDeviceName"), "name wrong: " + childText(device, "name"));
+        client.assert(childText(device, "ipaddress") === client.variables.environment.get("pairedDeviceIp"), "ipaddress lost: " + childText(device, "ipaddress"));
+        client.assert(childText(device, "serialNumber") === client.variables.environment.get("pairedSerialNumber"), "serialNumber lost: " + childText(device, "serialNumber"));
+        var firmware = childText(device, "firmwareVersion");
+        client.assert(firmware !== null && firmware.indexOf("27.0.6") === 0, "firmwareVersion lost: " + firmware);
+
+        var product = device.getElementsByTagName("attachedProduct")[0];
+        client.assert(product.getAttribute("product_code") === client.variables.environment.get("productCode"), "product_code lost: " + product.getAttribute("product_code"));
+        client.assert(childText(product, "serialnumber") === client.variables.environment.get("pairedProductSerialNumber"), "attachedProduct serialnumber lost: " + childText(product, "serialnumber"));
+    });
+%}
