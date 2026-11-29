@@ -104,7 +104,7 @@ func (app *WebApp) HandleCreateStereoPair(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	rightHost, err := stereoPairIPAddress(req.RightID, right)
+	rightHost, err := deviceIPAddress(req.RightID, right)
 	if err != nil {
 		app.sendError(w, err.Error(), http.StatusConflict)
 		return
@@ -220,7 +220,7 @@ func (app *WebApp) stereoPairDevice(w http.ResponseWriter, r *http.Request) (str
 		return "", nil, false
 	}
 
-	host, err := stereoPairIPAddress(deviceID, conn)
+	host, err := deviceIPAddress(deviceID, conn)
 	if err != nil {
 		app.sendError(w, err.Error(), http.StatusConflict)
 		return "", nil, false
@@ -229,7 +229,12 @@ func (app *WebApp) stereoPairDevice(w http.ResponseWriter, r *http.Request) (str
 	return host, conn, true
 }
 
-func stereoPairIPAddress(deviceID string, conn *webtypes.DeviceConnection) (string, error) {
+// deviceIPAddress returns the numeric IP a speaker must be named by in
+// requests to another speaker (stereo pairs, zone members). The registry key
+// can be a configured hostname, which the speakers' zone and group XML
+// rejects, so the address from /info comes first, then a key that already is
+// an IP.
+func deviceIPAddress(deviceID string, conn *webtypes.DeviceConnection) (string, error) {
 	if conn != nil && conn.DeviceInfo != nil {
 		if ip := strings.TrimSpace(conn.DeviceInfo.IPAddress); net.ParseIP(ip) != nil {
 			return ip, nil
@@ -240,7 +245,7 @@ func stereoPairIPAddress(deviceID string, conn *webtypes.DeviceConnection) (stri
 		return ip, nil
 	}
 
-	return "", errors.New("device has no valid IP address for stereo pairing")
+	return "", errors.New("device has no valid IP address")
 }
 
 func decodeStereoPairRequest(r *http.Request, req *stereoPairRequest) error {
