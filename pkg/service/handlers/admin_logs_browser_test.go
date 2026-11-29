@@ -47,19 +47,27 @@ func TestAdminLogsBrowser(t *testing.T) {
 	ts := httptest.NewServer(r)
 	defer ts.Close()
 
+	// Same Chrome setup and budget as the player's browser tests
+	// (newHeadlessChromeContext in pkg/service/soundtouchweb): CI runs both
+	// packages at once, so Chrome startup can take far longer than locally.
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("headless", true), chromedp.Flag("no-sandbox", true))...)
+		chromedp.Flag("headless", true), chromedp.Flag("disable-gpu", true), chromedp.Flag("no-sandbox", true))...)
 	defer cancelAlloc()
-	ctx, cancelCtx := chromedp.NewContext(allocCtx)
+	browserCtx, cancelCtx := chromedp.NewContext(allocCtx)
 	defer cancelCtx()
-	ctx, cancelTimeout := context.WithTimeout(ctx, 15*time.Second)
+	// Start the browser on its own context: the deadline below then only
+	// cancels the waiting steps, so adminPageState can still read the page.
+	if err := chromedp.Do(browserCtx, chromedp.Navigate("about:blank")); err != nil {
+		t.Fatalf("start Chrome: %v", err)
+	}
+	ctx, cancelTimeout := context.WithTimeout(browserCtx, 60*time.Second)
 	defer cancelTimeout()
 
 	if err := chromedp.Do(ctx,
 		chromedp.Navigate(ts.URL+"/admin#tab-logs"),
 		chromedp.Poll[chromedp.Void](`document.querySelector('#tab-logs [data-admin-ui="preact-logs"]') && document.querySelector('#logs-view')?.textContent.includes('DEVICEID01')`),
 	); err != nil {
-		t.Fatal(err)
+		t.Fatalf("logs tab did not render the first poll: %v (log polls served: %d; page state: %s)", err, polls.Load(), adminPageState(browserCtx))
 	}
 	var text string
 	var injected bool
@@ -107,4 +115,30 @@ func adminInto[T any](action chromedp.Action[T], dest *T) chromedp.Action[chrome
 		}
 		return chromedp.Void{}, err
 	}
+}
+
+// adminPageState reports what the page shows when a wait times out, so a CI
+// failure says whether the module mounted, the tab was active or the page
+// considered itself hidden (the logs controller skips polls while hidden).
+// It takes the browser's own context, since the test's deadline has expired.
+func adminPageState(browserCtx context.Context) string {
+	ctx, cancel := context.WithTimeout(browserCtx, 5*time.Second)
+	defer cancel()
+
+	var state string
+	err := chromedp.Do(ctx, adminInto(chromedp.Evaluate[string](`JSON.stringify({
+		readyState: document.readyState,
+		hidden: document.hidden,
+		visibility: document.visibilityState,
+		logsTabActive: !!document.querySelector('#tab-logs')?.classList.contains('active'),
+		preactMounted: !!document.querySelector('#tab-logs [data-admin-ui="preact-logs"]'),
+		bridge: typeof window.adminLogs,
+		status: document.querySelector('#logs-status')?.textContent ?? null,
+		view: (document.querySelector('#logs-view')?.textContent ?? '').slice(0, 200),
+	})`), &state))
+	if err != nil {
+		return "unavailable: " + err.Error()
+	}
+
+	return state
 }
