@@ -101,10 +101,10 @@ func (s *Server) HandlePairAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	filing := s.fileDeviceBeforePairing(deviceIP, deviceID, accountID)
+
 	result, output, err := s.sm.PairAccount(deviceIP, accountID, t)
-	if err == nil {
-		output += s.fileDeviceAfterPairing(deviceIP, deviceID, accountID, result)
-	}
+	output += filing.settle(s, deviceIP, deviceID, accountID, result, err)
 
 	w.Header().Set("Content-Type", "application/json")
 
@@ -171,12 +171,14 @@ func (s *Server) completeSpeakerPairingFix(target health.Target) (string, error)
 		}
 	}
 
+	filing := s.fileDeviceBeforePairing(deviceIP, target.Device, accountID)
+
 	result, output, err := s.sm.PairAccount(deviceIP, accountID, t)
+	filing.settle(s, deviceIP, target.Device, accountID, result, err)
+
 	if err != nil {
 		return "", fmt.Errorf("pair speaker %s with account %s: %w (path output: %s)", target.Device, accountID, err, strings.TrimSpace(output))
 	}
-
-	s.fileDeviceAfterPairing(deviceIP, target.Device, accountID, result)
 
 	method := result.Method
 	if method == "" {
@@ -187,32 +189,72 @@ func (s *Server) completeSpeakerPairingFix(target health.Target) (string, error)
 		target.Device, accountID, method), nil
 }
 
-// fileDeviceAfterPairing files a just-paired device under its new account and
-// returns a line for the pairing output when that did not happen. The pairing
-// itself has already succeeded at this point, so a failure here is reported,
-// not returned: the device simply stays filed where it was.
-func (s *Server) fileDeviceAfterPairing(deviceIP, deviceID, accountID string, result setup.PairAccountResult) string {
+// pairingFiling is what fileDeviceBeforePairing did, for settle to keep or
+// undo once the pairing result is known.
+type pairingFiling struct {
+	// from is the account the device was filed under before it was moved;
+	// empty when nothing was moved.
+	from string
+	// note is a line for the pairing output when the device could not be
+	// moved; the pairing itself still goes ahead.
+	note string
+}
+
+// fileDeviceBeforePairing files the device under the account it is about to be
+// paired with, before the speaker learns about that account.
+//
+// The order matters. As soon as setMargeAccount succeeds, the speaker
+// registers itself with the new account (POST /streaming/account/{account}/device)
+// and fetches that account's /full. If AfterTouch still has the device filed
+// under the old account at that moment, /full lists it without presets and the
+// speaker applies the empty list (hardware session 2026-11-29, PR 843). Moving
+// first, with the speaker's own presets stored, means /full already carries
+// them when the speaker asks.
+func (s *Server) fileDeviceBeforePairing(deviceIP, deviceID, accountID string) pairingFiling {
 	existing := s.findExistingDeviceInfoByDeviceID(deviceID)
 	if existing == nil || existing.AccountID == "" || existing.AccountID == accountID {
-		return ""
-	}
-
-	if !result.Confirmed() {
-		log.Printf("[Pairing] Speaker did not confirm account %s for %s, leaving it filed under %s",
-			sanitizeLog(accountID), sanitizeLog(deviceID), sanitizeLog(existing.AccountID))
-
-		return fmt.Sprintf("Speaker did not confirm the account; AfterTouch keeps it filed under %s\n", existing.AccountID)
+		return pairingFiling{}
 	}
 
 	if err := s.sm.FileDeviceUnderAccount(deviceIP, deviceID, existing.AccountID, accountID); err != nil {
 		log.Printf("[Pairing] Could not file %s under account %s: %s", sanitizeLog(deviceID), sanitizeLog(accountID), sanitizeErr(err))
 
-		return fmt.Sprintf("Could not file the device under account %s, it stays filed under %s: %v\n", accountID, existing.AccountID, err)
+		return pairingFiling{note: fmt.Sprintf("Could not file the device under account %s, it stays filed under %s: %v\n", accountID, existing.AccountID, err)}
 	}
 
-	log.Printf("[Pairing] Filed %s under account %s (was %s)", sanitizeLog(deviceID), sanitizeLog(accountID), sanitizeLog(existing.AccountID))
+	log.Printf("[Pairing] Filed %s under account %s (was %s) before pairing",
+		sanitizeLog(deviceID), sanitizeLog(accountID), sanitizeLog(existing.AccountID))
 
-	return ""
+	return pairingFiling{from: existing.AccountID}
+}
+
+// settle keeps the device under the new account when the speaker confirmed the
+// pairing, and moves it back otherwise: a speaker that kept its old account
+// must not be listed in the new account's /full. It returns a line for the
+// pairing output.
+func (f pairingFiling) settle(s *Server, deviceIP, deviceID, accountID string, result setup.PairAccountResult, pairErr error) string {
+	if f.from == "" {
+		return f.note
+	}
+
+	if pairErr == nil && result.Confirmed() {
+		return ""
+	}
+
+	if err := s.sm.FileDeviceUnderAccount(deviceIP, deviceID, accountID, f.from); err != nil {
+		log.Printf("[Pairing] Could not move %s back to account %s: %s", sanitizeLog(deviceID), sanitizeLog(f.from), sanitizeErr(err))
+
+		return fmt.Sprintf("Pairing was not confirmed, and moving the device back to account %s failed: %v\n", f.from, err)
+	}
+
+	log.Printf("[Pairing] Speaker did not confirm account %s for %s, filed it back under %s",
+		sanitizeLog(accountID), sanitizeLog(deviceID), sanitizeLog(f.from))
+
+	if pairErr != nil {
+		return ""
+	}
+
+	return fmt.Sprintf("Speaker did not confirm the account; AfterTouch keeps it filed under %s\n", f.from)
 }
 
 // jsonErrorBody is the static shape of error responses from this file.
