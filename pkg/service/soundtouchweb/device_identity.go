@@ -202,8 +202,11 @@ func isNumericDeviceHost(host string) bool {
 	return err == nil
 }
 
-// Require both connections to still be registered: concurrent reconciliation
-// must neither remove a replacement nor retire both addresses of one speaker.
+// The alias must still be registered, so a replacement under the same key is
+// never removed. A stale alias goes regardless of survivor: it no longer
+// answers as this speaker, and survivor may itself have been retired earlier
+// in the same loop. A live alias goes only while survivor is registered, so
+// concurrent reconciliation cannot retire both addresses of one speaker.
 // Recheck preference while holding devicesMu so a concurrent manual promotion
 // cannot lose an explicitly configured numeric address.
 func (app *WebApp) retireDeviceAlias(alias, survivor DeviceEntry, stale bool) bool {
@@ -212,8 +215,8 @@ func (app *WebApp) retireDeviceAlias(alias, survivor DeviceEntry, stale bool) bo
 
 	app.devicesMu.Lock()
 
-	remove := app.devices[alias.ID] == alias.Device && app.devices[survivor.ID] == survivor.Device &&
-		(stale || prefersDeviceHostname(survivor, alias))
+	remove := app.devices[alias.ID] == alias.Device &&
+		(stale || app.devices[survivor.ID] == survivor.Device && prefersDeviceHostname(survivor, alias))
 	if remove {
 		delete(app.devices, alias.ID)
 	}

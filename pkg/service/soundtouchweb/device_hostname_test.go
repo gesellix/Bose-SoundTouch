@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/gesellix/bose-soundtouch/pkg/client"
+	"github.com/gesellix/bose-soundtouch/pkg/models"
 	"github.com/gesellix/bose-soundtouch/pkg/service/soundtouchweb/webtypes"
 )
 
@@ -294,5 +296,68 @@ func TestConfiguredHostnameToleratesFailedSweeps(t *testing.T) {
 	case <-preferred.Done():
 	default:
 		t.Error("hostname that stopped answering was not retired")
+	}
+}
+
+// registerAlias puts a connection for speaker into the registry directly,
+// bypassing the reconciliation addDeviceByHost would run.
+func registerAlias(t *testing.T, app *WebApp, id string, speaker *fakeSpeaker, source string) DeviceEntry {
+	t.Helper()
+	conn := webtypes.NewDeviceConnection(
+		client.NewClient(&client.Config{Host: speaker.host}),
+		&models.DeviceInfo{DeviceID: "DEVICEID01"},
+	)
+	conn.RecordDiscoverySource(source)
+	if !app.AddDevice(id, conn) {
+		t.Fatalf("%s is already registered", id)
+	}
+	return DeviceEntry{ID: id, Device: conn}
+}
+
+// A stale alias is retired even when the address it was compared with is no
+// longer registered, for example because it yielded to a configured hostname
+// earlier in the same reconciliation.
+func TestRetireDeviceAliasDoesNotNeedSurvivorForStaleAlias(t *testing.T) {
+	app := NewWebApp()
+	cleanupRegistry(t, app)
+	dead := newFakeSpeaker(t, "")
+	alias := registerAlias(t, app, dead.host, dead, "discovered")
+	gone := DeviceEntry{
+		ID:     "192.0.2.20",
+		Device: webtypes.NewDeviceConnection(nil, &models.DeviceInfo{DeviceID: "DEVICEID01"}),
+	}
+
+	if !app.retireDeviceAlias(alias, gone, true) {
+		t.Fatal("stale alias stayed registered because its survivor was gone")
+	}
+	if _, ok := app.GetDevice(alias.ID); ok {
+		t.Error("stale alias is still registered")
+	}
+}
+
+func TestRetireStaleAliasesRemovesDeadAddressNextToConfiguredHostname(t *testing.T) {
+	// The candidates come from a map, so repeat to cover both orders.
+	for i := range 10 {
+		named := newFakeSpeaker(t, "DEVICEID01")
+		dead := newFakeSpeaker(t, "DEVICEID01")
+		numeric := newFakeSpeaker(t, "DEVICEID01")
+		app := NewWebApp()
+		cleanupRegistry(t, app)
+		hostname := registerAlias(t, app, speakerHostname(t, named), named, "manual")
+		old := registerAlias(t, app, dead.host, dead, "discovered")
+		current := registerAlias(t, app, numeric.host, numeric, "discovered")
+		dead.deviceID.Store("")
+
+		app.retireStaleAliases(current.ID, current.Device)
+
+		if _, ok := app.GetDevice(old.ID); ok {
+			t.Fatalf("run %d: dead address survived reconciliation", i)
+		}
+		if _, ok := app.GetDevice(current.ID); ok {
+			t.Fatalf("run %d: discovered address was kept next to the configured hostname", i)
+		}
+		if got, _ := app.GetDevice(hostname.ID); got != hostname.Device {
+			t.Fatalf("run %d: configured hostname was retired", i)
+		}
 	}
 }
