@@ -235,9 +235,11 @@ func (app *WebApp) stereoPairDevice(w http.ResponseWriter, r *http.Request) (str
 // rejects, so the address from /info comes first, then a key that already is
 // an IP.
 func deviceIPAddress(deviceID string, conn *webtypes.DeviceConnection) (string, error) {
-	if conn != nil && conn.DeviceInfo != nil {
-		if ip := strings.TrimSpace(conn.DeviceInfo.IPAddress); net.ParseIP(ip) != nil {
-			return ip, nil
+	if conn != nil {
+		if info := conn.Info(); info != nil {
+			if ip := strings.TrimSpace(info.IPAddress); net.ParseIP(ip) != nil {
+				return ip, nil
+			}
 		}
 	}
 
@@ -349,7 +351,11 @@ func (app *WebApp) deviceByStereoPairIPAddress(ipAddress string) (*webtypes.Devi
 	}
 
 	for _, entry := range app.DeviceSnapshot() {
-		if entry.Device != nil && entry.Device.DeviceInfo != nil && entry.Device.DeviceInfo.IPAddress == ipAddress {
+		if entry.Device == nil {
+			continue
+		}
+
+		if info := entry.Device.Info(); info != nil && info.IPAddress == ipAddress {
 			return entry.Device, true
 		}
 	}

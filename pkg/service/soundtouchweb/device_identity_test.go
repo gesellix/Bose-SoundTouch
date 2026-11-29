@@ -16,6 +16,8 @@ import (
 type fakeSpeaker struct {
 	host     string
 	deviceID atomic.Value
+	// ipAddress, when set, is reported as the speaker's own address.
+	ipAddress atomic.Value
 	// onInfo, when set, runs before each /info answer.
 	onInfo atomic.Pointer[func()]
 }
@@ -42,8 +44,14 @@ func newFakeSpeaker(t *testing.T, deviceID string) *fakeSpeaker {
 			return
 		}
 
+		network := ""
+		if ip, _ := speaker.ipAddress.Load().(string); ip != "" {
+			network = `<networkInfo type="SCM"><ipAddress>` + ip + `</ipAddress></networkInfo>`
+		}
+
 		w.Header().Set("Content-Type", "application/xml")
-		_, _ = w.Write([]byte(`<info deviceID="` + id + `"><name>Kitchen</name><type>SoundTouch 10</type></info>`))
+		_, _ = w.Write([]byte(`<info deviceID="` + id + `"><name>Kitchen</name><type>SoundTouch 10</type>` +
+			network + `</info>`))
 	}))
 	server.Start()
 
