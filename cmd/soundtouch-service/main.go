@@ -1813,6 +1813,10 @@ func newEmbeddedWebApp(server *handlers.Server, serverURL, internalURL string, d
 	)
 	webApp.SetStereoPairGenerationPersistence(cleanup, preflight, rename)
 
+	// No seeding while the player is switched off (issue 762), also not by a
+	// pass that was already queued or retrying when it got switched off.
+	webApp.SeedAllowed = server.PlayerEnabled
+
 	// Keep the UI registry live as the service discovers or devices are added.
 	server.SetDevicesChangedHook(playerDevicesChangedHook(server, webApp))
 
@@ -1853,14 +1857,18 @@ func newEmbeddedWebApp(server *handlers.Server, serverURL, internalURL string, d
 // switched off would silently restart the background device work (initial
 // status read, balance watch, and the status poll while a page is open) the
 // operator just turned off.
+//
+// The re-sync runs in the background: the hook fires inside the admin's add
+// and remove handlers, and probing an offline speaker takes up to 10 s, which
+// the HTTP response doesn't need. The player learns the result through its
+// WebSocket device-list broadcast.
 func playerDevicesChangedHook(server *handlers.Server, webApp *soundtouchweb.WebApp) func() {
 	return func() {
 		if !server.PlayerEnabled() {
 			return
 		}
 
-		webApp.SeedExtraDevices()
-		webApp.BroadcastDeviceList()
+		webApp.RequestDeviceResync()
 	}
 }
 
@@ -1872,16 +1880,12 @@ func playerDevicesChangedHook(server *handlers.Server, webApp *soundtouchweb.Web
 func playerEnabledChangedHook(webApp *soundtouchweb.WebApp) func(enabled bool) {
 	return func(enabled bool) {
 		if enabled {
-			webApp.SeedExtraDevices()
-			webApp.BroadcastDeviceList()
+			webApp.RequestDeviceResync()
 
 			return
 		}
 
-		for _, entry := range webApp.DeviceSnapshot() {
-			webApp.RemoveDevice(entry.ID)
-		}
-
+		webApp.RemoveAllDevices()
 		webApp.BroadcastDeviceList()
 	}
 }

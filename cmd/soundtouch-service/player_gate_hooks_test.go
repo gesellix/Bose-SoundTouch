@@ -48,6 +48,7 @@ func TestPlayerDevicesChangedHook(t *testing.T) {
 		webApp.ExtraDeviceHosts = func() ([]string, error) { return []string{host}, nil }
 
 		playerDevicesChangedHook(server, webApp)()
+		<-webApp.RequestDeviceResync() // the hook re-syncs in the background
 
 		if got := webApp.DeviceCount(); got != 1 {
 			t.Fatalf("device count = %d, want 1", got)
@@ -62,9 +63,11 @@ func TestPlayerDevicesChangedHook(t *testing.T) {
 		server.SetPlayerEnabled(false)
 
 		webApp := soundtouchweb.NewWebApp()
+		webApp.SeedAllowed = server.PlayerEnabled
 		webApp.ExtraDeviceHosts = func() ([]string, error) { return []string{host}, nil }
 
 		playerDevicesChangedHook(server, webApp)()
+		<-webApp.RequestDeviceResync()
 
 		if got := webApp.DeviceCount(); got != 0 {
 			t.Fatalf("device count = %d, want 0 (no seeding while disabled)", got)
@@ -85,6 +88,7 @@ func TestPlayerEnabledChangedHook(t *testing.T) {
 	hook := playerEnabledChangedHook(webApp)
 
 	hook(true)
+	<-webApp.RequestDeviceResync()
 
 	if got := webApp.DeviceCount(); got != 1 {
 		t.Fatalf("after enabling: device count = %d, want 1", got)
@@ -97,6 +101,7 @@ func TestPlayerEnabledChangedHook(t *testing.T) {
 	}
 
 	hook(true)
+	<-webApp.RequestDeviceResync()
 
 	if got := webApp.DeviceCount(); got != 1 {
 		t.Fatalf("after re-enabling: device count = %d, want 1 (reseeded)", got)
