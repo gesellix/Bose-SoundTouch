@@ -37,7 +37,7 @@ jobs:
 
       - name: Install libpcap (required for Go build)
         if: matrix.language == 'go'
-        run: sudo apt-get install -y libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
