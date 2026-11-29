@@ -7,6 +7,16 @@ import (
 	"net/http"
 )
 
+// RevokedAuthCode is an authorization code whose exchange hands out
+// RevokedRefreshToken instead of the regular refresh token. The access token
+// and profile stay the same, so linking with it links the same Spotify user
+// again, now holding a refresh token Spotify has revoked.
+const RevokedAuthCode = "revoked-auth-code"
+
+// RevokedRefreshToken is refused on refresh the way Spotify refuses a revoked
+// token: 400 with invalid_grant and "Refresh token revoked".
+const RevokedRefreshToken = "spotify-refresh-token-revoked"
+
 // NewSpotifyHandler returns a new http.Handler configured with Spotify mock endpoints.
 func NewSpotifyHandler() http.Handler {
 	mux := http.NewServeMux()
@@ -56,10 +66,22 @@ func HandleToken(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
+
+		if code == RevokedAuthCode {
+			resp["refresh_token"] = RevokedRefreshToken
+		}
 	case "refresh_token":
 		refreshToken := r.FormValue("refresh_token")
 		if refreshToken == "" {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+			return
+		}
+
+		if refreshToken == RevokedRefreshToken {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"Refresh token revoked"}`))
+
 			return
 		}
 	default:

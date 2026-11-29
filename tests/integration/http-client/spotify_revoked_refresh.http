@@ -1,0 +1,110 @@
+### Spotify token proxy when Spotify has revoked the refresh token
+#
+# The speaker refreshes its Spotify access token through
+# POST /oauth/device/{deviceId}/music/musicprovider/15/token/cs3, sending the
+# Bose surrogate secret (bs-...) from its Sources.xml as "refresh_token". The
+# service finds the linked account by that secret and refreshes it upstream.
+#
+# When Spotify refuses the refresh (400 invalid_grant, "Refresh token
+# revoked"), the service answers 502 "Token refresh failed". On hardware the
+# speaker turns that into MUSIC_SERVICE_ACCOUNT_LOGIN_FAILED (1309) and the
+# Spotify source becomes INVALID_SOURCE. Linking the same Spotify user again
+# gets a fresh refresh token and keeps the secret, so the speaker recovers
+# without being primed again.
+#
+# The spotify mock hands out the revoked refresh token only for the
+# authorization code "revoked-auth-code" (same user, same access token), and
+# refuses only that token. The last two steps link the account again with the
+# regular code, so the tests after this file see a working account.
+
+### 1. Read the speaker secret of the linked account
+GET {{host}}/mgmt/spotify/accounts
+Authorization: Basic admin change_me!
+
+> {%
+    client.test("Linked account has a speaker secret", function() {
+        var found = null;
+        for (var i = 0; i < response.body.accounts.length; i++) {
+            if (response.body.accounts[i].user_id === "spotify-user-id") {
+                found = response.body.accounts[i];
+            }
+        }
+        client.assert(found !== null, "Account 'spotify-user-id' not found");
+        client.assert(found.bose_secret && found.bose_secret.indexOf("bs-") === 0, "bose_secret missing or not bs-: " + found.bose_secret);
+        client.global.set("revoked_bose_secret", found.bose_secret);
+    });
+%}
+
+### 2. Setup: the account now holds a refresh token Spotify has revoked
+GET {{host}}/mgmt/spotify/callback?code=revoked-auth-code
+
+> {%
+    client.test("Callback accepted", function() {
+        client.assert(response.status === 200, "Callback status is not 200 but " + response.status);
+    });
+%}
+
+### 3. Speaker refreshes its token: Spotify refuses, the service answers 502
+POST {{host}}/oauth/device/{{deviceId}}/music/musicprovider/15/token/cs3
+User-Agent: Bose_Lisa/27.0.6
+Accept: */*
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "grant_type": "refresh_token",
+  "refresh_token": "{{revoked_bose_secret}}"
+}
+
+> {%
+    client.test("Revoked refresh token answers 502 Token refresh failed", function() {
+        client.assert(response.status === 502, "Response status is not 502 but " + response.status);
+        client.assert(String(response.body).indexOf("Token refresh failed") >= 0, "Body should say 'Token refresh failed' but is: " + response.body);
+    });
+%}
+
+### 4. Recovery: link the same Spotify user again
+GET {{host}}/mgmt/spotify/callback?code=mock-auth-code
+
+> {%
+    client.test("Callback accepted", function() {
+        client.assert(response.status === 200, "Callback status is not 200 but " + response.status);
+    });
+%}
+
+### 5. The secret survived the re-link
+GET {{host}}/mgmt/spotify/accounts
+Authorization: Basic admin change_me!
+
+> {%
+    client.test("Re-link keeps the speaker secret", function() {
+        var found = null;
+        for (var i = 0; i < response.body.accounts.length; i++) {
+            if (response.body.accounts[i].user_id === "spotify-user-id") {
+                found = response.body.accounts[i];
+            }
+        }
+        client.assert(found !== null, "Account 'spotify-user-id' not found");
+        client.assert(found.bose_secret === client.global.get("revoked_bose_secret"), "bose_secret changed on re-link: " + found.bose_secret);
+    });
+%}
+
+### 6. The speaker's next refresh with the same secret works again
+POST {{host}}/oauth/device/{{deviceId}}/music/musicprovider/15/token/cs3
+User-Agent: Bose_Lisa/27.0.6
+Accept: */*
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "grant_type": "refresh_token",
+  "refresh_token": "{{revoked_bose_secret}}"
+}
+
+> {%
+    client.test("Refresh succeeds after re-link", function() {
+        client.assert(response.status === 200, "Response status is not 200 but " + response.status);
+        client.assert(response.body.access_token === "spotify-access-token", "Unexpected access_token " + response.body.access_token);
+        client.assert(response.body.token_type === "Bearer", "Wrong token type");
+    });
+%}

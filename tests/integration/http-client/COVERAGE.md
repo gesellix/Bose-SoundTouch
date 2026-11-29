@@ -83,7 +83,7 @@ and fails the test, so this checklist can't silently drift from the code.
 | GET         | `/media/bmx-icons/{provider}/{file}`               | 200 (binary)        | `get_bmx_icon.http`                                          | ✅                                                  |
 | GET         | `/media/tts/{hash}.mp3`                            | 200, 404 (binary)   | —                                                            | ⬜ (depends on prior TTS)                           |
 | GET         | `/ced/soundtouch/.../index.xml`                    | 200                 | `get_ced_index.http`                                         | ✅ (absent paths 404)                               |
-| POST        | `/oauth/device/{d}/.../15/token/cs3`               | 200                 | `post_oauth_token.http`                                      | ✅                                                  |
+| POST        | `/oauth/device/{d}/.../15/token/cs3`               | 200, 502            | `post_oauth_token.http`, `spotify_revoked_refresh.http`      | ✅ (502: Spotify refused a revoked refresh token)   |
 | POST        | `/oauth/device/{d}/.../20/token/cs1`               | 200                 | `post_oauth_token_amazon.http`                               | ✅                                                  |
 
 ## App / provisioning surface (app-called, not the speaker data-plane)
