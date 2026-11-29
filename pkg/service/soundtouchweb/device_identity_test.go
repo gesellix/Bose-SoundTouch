@@ -16,6 +16,8 @@ import (
 type fakeSpeaker struct {
 	host     string
 	deviceID atomic.Value
+	// onInfo, when set, runs before each /info answer.
+	onInfo atomic.Pointer[func()]
 }
 
 func newFakeSpeaker(t *testing.T, deviceID string) *fakeSpeaker {
@@ -28,6 +30,10 @@ func newFakeSpeaker(t *testing.T, deviceID string) *fakeSpeaker {
 		if r.URL.Path != "/info" {
 			http.NotFound(w, r)
 			return
+		}
+
+		if hook := speaker.onInfo.Load(); hook != nil {
+			(*hook)()
 		}
 
 		id, _ := speaker.deviceID.Load().(string)
