@@ -568,6 +568,26 @@ Spotify only accepts HTTPS redirect URIs, apart from loopback IP literals like `
 
 See [Music Services, Spotify step 1](MUSIC-SERVICES.md#step-1-register-a-spotify-developer-app) for the details.
 
+### ❌ Spotify presets stopped working after weeks or months ("Refresh token revoked") {#spotify-refresh-token-revoked}
+
+**Symptoms:**
+- Spotify presets and the Spotify source worked before; now pressing one ends in `INVALID_SOURCE` (the Player shows "Preset playback failed"). Other sources still play.
+- AfterTouch's log (admin **Logs** tab, or `journalctl -u soundtouch-service`) shows, for every attempt:
+  ```
+  [Spotify Proxy] Failed to refresh token for <user>: token refresh failed (400): {"error":"invalid_grant","error_description":"Refresh token revoked"}. Returning 502
+  Speaker <ip> reported error MUSIC_SERVICE_ACCOUNT_LOGIN_FAILED (1309)
+  ```
+- The speaker's `logread` shows its token request (`.../music/musicprovider/15/token/cs3`) failing with `http 502` four times, then `HandleSpotifyLoginError()`.
+
+**Cause:**
+Spotify stopped accepting the refresh token AfterTouch got when the account was linked. Spotify revokes a refresh token for example when the app's access is removed in the Spotify account settings ("Manage apps"), after a password change, or after "Sign out everywhere". AfterTouch can't get a new one without you logging in again. `invalid_grant` means the token itself is dead; the app's Client ID and Client Secret are still fine (a problem there shows as `invalid_client`).
+
+**Solution:**
+1. Open the admin **Local Account** tab (tab 6) and click **Connect Spotify to this Account** again. Log in with the same Spotify account.
+2. Press a Spotify preset. AfterTouch's log should show `[Spotify] Account linked again: ... speaker secret kept` after step 1, and no more `Refresh token revoked` lines.
+
+The speakers don't need to be primed again: linking the same Spotify user again keeps the secret they already hold. (Before this was fixed, linking again created a new secret. With a single linked account the speakers still worked, because AfterTouch falls back to that account; with several linked accounts, run **Prime Spotify** in the **Devices** tab for each speaker after linking again.)
+
 ### ❌ Spotify preset fails with "Current content cannot be saved as preset"
 
 **Symptoms:**

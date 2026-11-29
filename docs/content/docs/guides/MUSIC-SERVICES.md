@@ -123,7 +123,7 @@ The status should change to **Active**.
 
 ### Step 3: Authorize your Spotify account
 
-1. Go to the **Local Account** tab (tab 7).
+1. Go to the **Local Account** tab (tab 6).
 2. Click **Connect Spotify to this Account**.
 3. A Spotify login window opens. Log in and grant permission. Spotify then sends the browser to the HTTPS redirect URI. If the browser doesn't trust AfterTouch's certificate yet, it shows a warning first: import AfterTouch's CA certificate, or accept the warning for this page.
 4. When the window closes, your account is linked. You should see your Spotify username appear.
@@ -169,7 +169,7 @@ The status should change to **Active**.
 
 ### Step 3: Authorize your Amazon account
 
-1. Go to the **Local Account** tab (tab 7).
+1. Go to the **Local Account** tab (tab 6).
 2. Click **Connect Amazon Music to this Account**.
 3. An Amazon login window opens. Log in and grant permission.
 4. When the window closes, your account is linked.
@@ -200,6 +200,9 @@ Check that the speaker can resolve the second, `oauth` host name, see [Before yo
 
 **The speaker doesn't show the new source after priming:**
 Try rebooting the speaker. It may take a minute to update its source list after priming.
+
+**Spotify presets worked for weeks, then stopped (`INVALID_SOURCE`):**
+Spotify no longer accepts the stored refresh token. AfterTouch's log shows `Failed to refresh token ... "Refresh token revoked"`. Connect the account again from the **Local Account** tab; no priming is needed afterwards. Details: [TROUBLESHOOTING.md](TROUBLESHOOTING.md#spotify-refresh-token-revoked).
 
 **The login window doesn't open (popup blocked):**
 Allow popups from the AfterTouch address in your browser settings, then try again. Alternatively, the status message will show a direct link you can click.
