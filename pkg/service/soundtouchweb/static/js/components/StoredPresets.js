@@ -11,6 +11,10 @@ const html = htm.bind(h);
 // Why a stored row cannot be recalled, in the owner's terms rather than the
 // verdict's. The speaker is the authority here: it has six buttons, and a row
 // naming anything else is a row it will never play.
+// When a disagreement is checked again after a speaker change: the speaker's
+// own report to AfterTouch usually lands within about a second.
+const SETTLE_RECHECKS_MS = [1500, 3000, 6000];
+
 const VERDICTS = {
     'out-of-range': 'no such button on this speaker',
     'no-slot': 'no button number at all',
@@ -34,9 +38,30 @@ export function StoredPresets({ deviceId, physicalId, epoch, revision, onStatusR
         .then(res => { if (isCurrent()) setPayload(res?.data ?? null); })
         .catch(() => { if (isCurrent()) setPayload(null); }), [deviceId]);
 
-    useEffect(() => { load(); }, [load, revision]);
+    // Each speaker change (a new status revision) restarts the settle window.
+    const [recheck, setRecheck] = useState(0);
+    useEffect(() => { setRecheck(0); load(); }, [load, revision]);
+
+    // Right after a preset change the speaker answers with its new list at
+    // once, but reports the change to AfterTouch only about a second later
+    // (hardware, 2026-11-29). Until then the two disagree for a moment. So a
+    // disagreement is checked again a few times shortly afterwards instead of
+    // waiting for the next status poll, and says that it may be just that.
+    useEffect(() => {
+        if (!payload?.disagrees || recheck >= SETTLE_RECHECKS_MS.length) return undefined;
+
+        let alive = true;
+        const timer = setTimeout(() => {
+            if (!alive) return;
+            load(() => alive).then(() => { if (alive) setRecheck(n => n + 1); });
+        }, SETTLE_RECHECKS_MS[recheck]);
+
+        return () => { alive = false; clearTimeout(timer); };
+    }, [payload, recheck, load]);
 
     if (!payload?.disagrees) return null;
+
+    const settling = recheck < SETTLE_RECHECKS_MS.length;
 
     const rows = payload.rows ?? [];
     const unrecallable = rows.filter(row => row.verdict !== 'ok');
@@ -142,6 +167,11 @@ export function StoredPresets({ deviceId, physicalId, epoch, revision, onStatusR
                 <span class="stored-presets-mark" aria-hidden="true">!</span>
                 <span class="stored-presets-text">
                     <span class="stored-presets-headline">${summary}</span>
+                    ${settling && html`
+                        <span class="stored-presets-hint stored-presets-settling">
+                            Right after a change this is normal for a few seconds.
+                        </span>
+                    `}
                     <span class="stored-presets-hint">
                         ${open ? 'Hide what is stored' : 'Show what is stored'}
                     </span>

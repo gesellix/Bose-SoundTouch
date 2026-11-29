@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/gesellix/bose-soundtouch/pkg/models"
@@ -467,5 +469,51 @@ func TestKeepOursWithContentHeldInAnotherSlotShowsAHeadsUp(t *testing.T) {
 
 	if len(stores) != 1 || stores[0] != "1" {
 		t.Errorf("store requests = %v, want one to slot 1", stores)
+	}
+}
+
+// Right after a preset change the speaker reports it to AfterTouch only about
+// a second later, so the lists disagree for a moment (hardware, 2026-11-29).
+// The warning says that this is normal and goes away by itself once a
+// re-check agrees, without waiting for the next status change.
+func TestShortDisagreementAfterAChangeSettlesByItself(t *testing.T) {
+	var requests atomic.Int32
+
+	server := newPlayerFixtureServer(t, storedPresetsFixtureScript, func(r chi.Router) {
+		r.Get("/api/control/devices/speaker/stored-presets/", func(w http.ResponseWriter, _ *http.Request) {
+			// The first answer still has the old list, the re-check the new one.
+			disagrees := requests.Add(1) == 1
+			rows := []any{storedRow(0, "1", "One", "TUNEIN", "ok")}
+
+			if disagrees {
+				rows = append(rows, storedRow(1, "2", "Two", "TUNEIN", "ok"))
+			}
+
+			_ = json.NewEncoder(w).Encode(webtypes.APIResponse{Success: true, Data: map[string]any{
+				"available": true, "rows": rows, "unrecallable": 0,
+				"speaker_count": 1, "disagrees": disagrees,
+			}})
+		})
+	})
+
+	ctx := newHeadlessChromeContext(t)
+
+	var hint string
+	if err := chromedp.Do(ctx,
+		navigateFixture(server.URL+"/fixture"),
+		chromedp.WaitVisible(chromedp.CSS(`#presets .stored-presets-settling`)),
+		textInto(chromedp.CSS(`#presets .stored-presets-settling`), &hint),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#presets .stored-presets') === null`,
+			chromedp.WithPollingTimeout(5*time.Second)),
+	); err != nil {
+		t.Fatalf("browser run: %v", err)
+	}
+
+	if !strings.Contains(hint, "normal for a few seconds") {
+		t.Errorf("settling hint = %q", hint)
+	}
+
+	if got := requests.Load(); got != 2 {
+		t.Errorf("stored-presets requests = %d, want 2 (the load and one re-check that agreed)", got)
 	}
 }

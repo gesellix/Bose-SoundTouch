@@ -1014,7 +1014,7 @@ img.now-playing-source-icon { width: 28px; height: 28px; object-fit: contain; fi
 }
 /* A heads-up after a confirmed preset edit: not an error, but worth reading. */
 .preset-notice {
-    margin: -.2rem 0 .65rem;
+    margin: .5rem 0 .65rem;
     color: var(--warning);
     font-size: .78rem;
     line-height: 1.4;
