@@ -108,17 +108,17 @@ it arrived by email.
 Decrypt it with **this repo's own tool**, not the generic `age` CLI:
 
 ```bash
-go run scripts/decrypt-diagnostic.go <file.age> | tar xz -C <dir containing the .age>
+go run ./scripts/decrypt-diagnostic <file.age> | tar xz -C <dir containing the .age>
 ```
 
-- The tool is `scripts/decrypt-diagnostic.go`; the private keys live at
+- The tool is `scripts/decrypt-diagnostic`; the private keys live at
   `keys/private/diagnostic-pq.txt` (post-quantum age key, provisioned by
   `scripts/setup-diagnostic-key.sh`) and `keys/private/diagnostic` (legacy SSH
   key, for reports from v0.141.0 and older). Neither is ever committed. The
   tool loads both and writes the decrypted `.tar.gz` to stdout.
 - Always decrypt/unpack next to the `.age` (not a scratch/tmp dir), into a
   **per-file subfolder** so nothing collides: e.g.
-  `mkdir -p <dir>/extracted-<timestamp> && go run scripts/decrypt-diagnostic.go <dir>/<file>.age | tar xz -C <dir>/extracted-<timestamp>`.
+  `mkdir -p <dir>/extracted-<timestamp> && go run ./scripts/decrypt-diagnostic <dir>/<file>.age | tar xz -C <dir>/extracted-<timestamp>`.
   This matters when a reporter folder holds multiple `.age` snapshots or
   already has other files: every archive uses the same inner names
   (`diagnostic.json`, `datastore/`, `http/`, ...), so extracting two into the

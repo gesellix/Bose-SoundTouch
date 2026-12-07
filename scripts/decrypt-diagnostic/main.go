@@ -1,6 +1,4 @@
-//go:build ignore
-
-// decrypt-diagnostic.go — maintainer-side helper to decrypt a diagnostic report.
+// Command decrypt-diagnostic is a maintainer-side helper to decrypt a diagnostic report.
 //
 // The decrypted content is a .tar.gz archive containing:
 //   - diagnostic.json   structured health/device summary
@@ -9,10 +7,10 @@
 // Usage:
 //
 //	# Decrypt to stdout and extract in one step:
-//	go run scripts/decrypt-diagnostic.go aftertouch-diagnostic-<timestamp>.age | tar xz
+//	go run ./scripts/decrypt-diagnostic aftertouch-diagnostic-<timestamp>.age | tar xz
 //
 //	# Or decrypt to a .tar.gz file first:
-//	go run scripts/decrypt-diagnostic.go aftertouch-diagnostic-<timestamp>.age > report.tar.gz
+//	go run ./scripts/decrypt-diagnostic aftertouch-diagnostic-<timestamp>.age > report.tar.gz
 //	tar xzf report.tar.gz
 //
 // Keys are read relative to the repo root:
@@ -43,7 +41,7 @@ const (
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run scripts/decrypt-diagnostic.go <file.age>")
+		fmt.Fprintln(os.Stderr, "usage: go run ./scripts/decrypt-diagnostic <file.age>")
 		os.Exit(1)
 	}
 
