@@ -8,29 +8,26 @@ import (
 	"strings"
 
 	"filippo.io/age"
-	"filippo.io/age/agessh"
 )
 
-// diagnosticPublicKey is embedded from diagnostic.pub at compile time.
-// diagnostic.pub is kept in sync with keys/public/diagnostic.pub by
-// scripts/setup-diagnostic-key.sh. To verify it matches the maintainer's
-// GitHub SSH keys:
+// diagnosticPublicKeyRaw is the maintainer's post-quantum age recipient
+// (ML-KEM-768 + X25519 hybrid, "age1pq1..."), embedded at compile time.
+// diagnostic-pq.pub is kept in sync with keys/public/diagnostic-pq.pub by
+// scripts/setup-diagnostic-key.sh.
 //
-//	curl -s https://github.com/gesellix.keys | grep "$(awk '{print $2}' keys/public/diagnostic.pub)"
-//
-//go:embed diagnostic.pub
+//go:embed diagnostic-pq.pub
 var diagnosticPublicKeyRaw string
 
-// diagnosticPublicKey returns the trimmed SSH public key line.
+// diagnosticPublicKey returns the trimmed age recipient string.
 func diagnosticPublicKey() string {
 	return strings.TrimSpace(diagnosticPublicKeyRaw)
 }
 
-// EncryptDiagnostic encrypts plaintext using the embedded SSH public key
-// and returns the age-encrypted bytes. The result can only be decrypted
-// with the corresponding SSH private key (keys/private/diagnostic).
+// EncryptDiagnostic encrypts plaintext to the embedded post-quantum age
+// recipient and returns the age-encrypted bytes. The result can only be
+// decrypted with the matching identity (keys/private/diagnostic-pq.txt).
 func EncryptDiagnostic(plaintext []byte) ([]byte, error) {
-	recipient, err := agessh.ParseRecipient(diagnosticPublicKey())
+	recipient, err := age.ParseHybridRecipient(diagnosticPublicKey())
 	if err != nil {
 		return nil, fmt.Errorf("parse recipient key: %w", err)
 	}

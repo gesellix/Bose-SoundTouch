@@ -1,6 +1,13 @@
 ---
 title: "Encrypting Sensitive Data Exports with SSH/age or GPG"
 ---
+
+> **Update:** this page is the original design study. The shipped feature
+> started with an SSH recipient (`agessh`) and later moved to a post-quantum
+> age key, after age v1.4.0 deprecated SSH recipients. See
+> [Encrypted Diagnostic Export](../appendix/DIAGNOSTIC-EXPORT.md) for the
+> current setup.
+
 ## Problem
 
 Allow users of our software to export potentially sensitive data, encrypt it locally, and send it to us. We decrypt on our side. Goal: no key exchange, minimal user friction.

@@ -5,9 +5,9 @@ sidebar:
 ---
 AfterTouch can produce an encrypted diagnostic report that users can download and
 send to the project maintainer without exposing sensitive data to third parties.
-The report is encrypted with an SSH public key using
-[`age`](https://github.com/FiloSottile/age); only the holder of the matching
-private key can read it.
+The report is encrypted with a post-quantum
+[`age`](https://github.com/FiloSottile/age) public key (ML-KEM-768 + X25519
+hybrid); only the holder of the matching private key can read it.
 
 ---
 
@@ -62,56 +62,52 @@ has to click a button and choose to send.
 bash scripts/setup-diagnostic-key.sh
 ```
 
-This creates:
-- `keys/private/diagnostic` — SSH ed25519 private key (**gitignored**, never commit)
-- `keys/private/diagnostic.pub` — copy for reference (**gitignored**)
-- `keys/public/diagnostic.pub` — public key committed to the repo
+The script runs `age-keygen` from the `filippo.io/age` version pinned in
+`go.mod` (via `go run`, nothing to install) and creates:
+- `keys/private/diagnostic-pq.txt` — age identity (**gitignored**, never commit)
+- `keys/public/diagnostic-pq.pub` — `age1pq1...` recipient, committed to the repo
+- `pkg/service/export/diagnostic-pq.pub` — the same recipient, embedded into the binary
 
-### 2. Add the public key to GitHub
+It refuses to run when `keys/private/diagnostic-pq.txt` already exists.
 
-Go to <https://github.com/settings/ssh/new> and paste the contents of
-`keys/public/diagnostic.pub`. This makes the key visible at
-<https://github.com/gesellix.keys> so users can independently verify that the
-key embedded in the binary matches a key actually controlled by the maintainer.
-
-### 3. Embed the public key in the binary
-
-Open `pkg/service/export/encrypt.go` and update the `DiagnosticPublicKey`
-constant to match the new public key:
-
-```go
-const DiagnosticPublicKey = "ssh-ed25519 AAAA... aftertouch-diagnostic@gesellix"
-```
-
-### 4. Commit
+### 2. Commit
 
 ```bash
-git add keys/public/diagnostic.pub pkg/service/export/encrypt.go
-git commit -m "keys: add diagnostic SSH public key"
+git add keys/public/diagnostic-pq.pub pkg/service/export/diagnostic-pq.pub
+git commit -m "keys: add diagnostic age public key"
 ```
 
 `keys/private/` is `.gitignore`d — the private key will not be committed.
+A unit test fails when the embedded copy and `keys/public/diagnostic-pq.pub`
+differ.
 
-### 5. Back up the private key
+### 3. Back up the private key
 
 The private key is **not** stored in git. Keep a copy in a secure location
 (password manager, encrypted USB drive, etc.). If it is lost, a new key pair
-must be generated and the constant in `encrypt.go` updated.
+must be generated (see [Key rotation](#key-rotation)).
 
 ---
 
 ## Verifying the embedded key (users)
 
-Users who want to confirm that the key embedded in their running binary matches
-the maintainer's GitHub SSH keys can run:
+The key embedded in the binary is the file
+`pkg/service/export/diagnostic-pq.pub` of the release's source tag, and must
+match `keys/public/diagnostic-pq.pub`. Its SHA-256 is:
 
-```bash
-# Compare the raw key text — both should show the same line:
-curl -s https://github.com/gesellix.keys
-cat keys/public/diagnostic.pub
+```
+05d1346c83adc8b5e4d31ebecbfb625f2ee912c0b288d328fe07216cdc899e77
 ```
 
-The key should appear verbatim in both outputs.
+```bash
+shasum -a 256 keys/public/diagnostic-pq.pub pkg/service/export/diagnostic-pq.pub
+```
+
+Releases up to and including v0.141.0 embedded an SSH ed25519 key instead
+(`keys/public/diagnostic.pub`), which could be cross-checked against
+<https://github.com/gesellix.keys>. GitHub only publishes SSH keys, and age
+deprecated SSH recipients because they are not post-quantum, so that
+cross-check does not exist for the new key.
 
 ---
 
@@ -153,9 +149,14 @@ report was generated and downloaded.
 
 If the private key is compromised or lost:
 
-1. Run `scripts/setup-diagnostic-key.sh` (delete the old `keys/private/diagnostic` first).
-2. Add the new public key to GitHub and remove the old one.
-3. Update `DiagnosticPublicKey` in `encrypt.go`.
+1. Move the old `keys/private/diagnostic-pq.txt` aside (keep it if it still
+   exists: reports from releases with the old key need it).
+2. Run `scripts/setup-diagnostic-key.sh`.
+3. Update the SHA-256 in [Verifying the embedded key](#verifying-the-embedded-key-users).
 4. Commit and tag a new release.
 
-Old reports encrypted with the previous key cannot be decrypted with the new key.
+Old reports encrypted with the previous key cannot be decrypted with the new
+key. `scripts/decrypt-diagnostic.go` loads every key it finds:
+`keys/private/diagnostic-pq.txt` and the legacy SSH key
+`keys/private/diagnostic`, so reports from releases before the switch to the
+post-quantum key still decrypt as long as the SSH key is kept.
