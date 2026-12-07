@@ -20,16 +20,23 @@ The encrypted `.age` file decrypts to a `.tar.gz` archive with:
   - Full health-check results (same data as the Health tab)
   - Per-device state: sources (IDs, names, SourceKeyTypes), presets (slot, name,
     Source, SourceID, location), device product code, firmware version, IP, name
-- `datastore/accounts/{id}/devices/{id}/*.xml` — raw XML files verbatim from
-  the sender's datastore (`Presets.xml`, `Sources.xml`, `Recents.xml`, …)
+- `datastore/accounts/{id}/devices/{id}/*.xml` — raw XML files from the
+  sender's datastore (`Presets.xml`, `Sources.xml`, `Recents.xml`, …), with
+  credentials redacted
 - `stats/activity/{kind}/*.json` — the local admin-UI activity log (e.g.
   announcement-banner dismissals), verbatim, one file per recorded event
 
 Having both the structured JSON and the raw XML lets you compare what the
 service serves via HTTP against what is actually stored on disk.
 
-**What is excluded from the JSON:** authentication tokens, credentials, OAuth
-secrets, Spotify refresh tokens. The raw XML files are included as-is.
+**What is redacted:** authentication tokens, credentials, OAuth secrets and
+refresh tokens are left out of the JSON summary. In every other file (XML,
+speaker and service logs) they are replaced with `[REDACTED]`: the account
+tokens of linked music services, `secret` attributes of speaker sources, and
+`Bearer`, `Basic`, `access_token` and `refresh_token` values in logs. The
+`{"serial": …}` handles AfterTouch writes for sources without a secret are
+kept, since they only identify the device. Reports exported before v0.142.0
+contain these credentials unredacted.
 
 ---
 
