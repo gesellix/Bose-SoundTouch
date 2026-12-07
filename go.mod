@@ -3,7 +3,7 @@ module github.com/gesellix/bose-soundtouch
 go 1.27.4
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/chromedp/cdproto v0.161.1
 	github.com/chromedp/chromedp v0.24.3
 	github.com/go-chi/chi/v5 v5.5.0
