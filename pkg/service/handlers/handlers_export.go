@@ -30,9 +30,9 @@ import (
 )
 
 // diagnosticReport is the structured summary included as diagnostic.json
-// inside the encrypted archive. Raw datastore XML files are added verbatim
-// alongside it so the maintainer can compare on-disk state with what the
-// service serves.
+// inside the encrypted archive. Raw datastore XML files are added alongside
+// it, with credentials redacted, so the maintainer can compare on-disk state
+// with what the service serves.
 type diagnosticReport struct {
 	GeneratedAt         string               `json:"generated_at"`
 	ServiceVersion      map[string]string    `json:"service_version"`
@@ -86,10 +86,10 @@ type presetDiagnostic struct {
 }
 
 // HandleExportDiagnostic builds a tar.gz archive containing a structured JSON
-// summary plus the raw datastore XML files verbatim, encrypts the archive with
-// the maintainer's embedded post-quantum age public key, and returns it as a
-// downloadable .age file. Credentials and authentication tokens are
-// intentionally excluded from the JSON summary; XML files are included as-is.
+// summary plus the raw datastore XML files, encrypts the archive with the
+// maintainer's embedded post-quantum age public key, and returns it as a
+// downloadable .age file. Credentials and authentication tokens are left out
+// of the JSON summary and redacted in every other file (see addTarBytes).
 func (s *Server) HandleExportDiagnostic(w http.ResponseWriter, _ *http.Request) {
 	archive, err := s.buildDiagnosticArchive()
 	if err != nil {
@@ -120,7 +120,7 @@ func (s *Server) HandleExportDiagnostic(w http.ResponseWriter, _ *http.Request) 
 
 // buildDiagnosticArchive returns a gzipped tar archive containing:
 //   - diagnostic.json  — structured health/device summary
-//   - datastore/accounts/{account}/devices/{device}/*.xml  — raw XML verbatim
+//   - datastore/accounts/{account}/devices/{device}/*.xml  — raw XML, credentials redacted
 //   - http/service/...  — HTTP responses from the local service endpoints
 //   - http/speaker/...  — HTTP responses from each speaker's local API (port 8090)
 //   - system/ca.pem     — service CA certificate (if configured)
@@ -926,7 +926,11 @@ func addEnvVars(tw *tar.Writer) {
 	}
 }
 
+// addTarBytes adds one file to the diagnostic archive. Every file passes
+// through redactDiagnosticSecrets, so no call site can forget it.
 func addTarBytes(tw *tar.Writer, name string, data []byte) error {
+	data = redactDiagnosticSecrets(data)
+
 	hdr := &tar.Header{
 		Name:    name,
 		Mode:    0o644,
