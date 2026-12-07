@@ -119,10 +119,10 @@ repository root directory:
 
 ```bash
 # Decrypt and extract in one step:
-go run scripts/decrypt-diagnostic.go aftertouch-diagnostic-<timestamp>.age | tar xz
+go run ./scripts/decrypt-diagnostic aftertouch-diagnostic-<timestamp>.age | tar xz
 
 # Or decrypt to a .tar.gz first, then inspect:
-go run scripts/decrypt-diagnostic.go aftertouch-diagnostic-<timestamp>.age > report.tar.gz
+go run ./scripts/decrypt-diagnostic aftertouch-diagnostic-<timestamp>.age > report.tar.gz
 tar xzf report.tar.gz
 # → diagnostic.json
 # → datastore/accounts/{id}/devices/{id}/Presets.xml  (and Sources.xml, Recents.xml, …)
@@ -156,7 +156,7 @@ If the private key is compromised or lost:
 4. Commit and tag a new release.
 
 Old reports encrypted with the previous key cannot be decrypted with the new
-key. `scripts/decrypt-diagnostic.go` loads every key it finds:
+key. `scripts/decrypt-diagnostic` loads every key it finds:
 `keys/private/diagnostic-pq.txt` and the legacy SSH key
 `keys/private/diagnostic`, so reports from releases before the switch to the
 post-quantum key still decrypt as long as the SSH key is kept.

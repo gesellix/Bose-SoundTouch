@@ -12,7 +12,7 @@
 #   pkg/service/export/diagnostic-pq.pub    same recipient, embedded into the binary
 #
 # The previous SSH key (keys/private/diagnostic) is left alone:
-# scripts/decrypt-diagnostic.go still uses it for reports that older
+# scripts/decrypt-diagnostic still uses it for reports that older
 # releases encrypted to it.
 #
 # After running this script:
