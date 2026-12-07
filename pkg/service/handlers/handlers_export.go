@@ -87,7 +87,7 @@ type presetDiagnostic struct {
 
 // HandleExportDiagnostic builds a tar.gz archive containing a structured JSON
 // summary plus the raw datastore XML files verbatim, encrypts the archive with
-// the maintainer's embedded SSH public key (age/agessh), and returns it as a
+// the maintainer's embedded post-quantum age public key, and returns it as a
 // downloadable .age file. Credentials and authentication tokens are
 // intentionally excluded from the JSON summary; XML files are included as-is.
 func (s *Server) HandleExportDiagnostic(w http.ResponseWriter, _ *http.Request) {

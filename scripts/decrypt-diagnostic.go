@@ -15,16 +15,30 @@
 //	go run scripts/decrypt-diagnostic.go aftertouch-diagnostic-<timestamp>.age > report.tar.gz
 //	tar xzf report.tar.gz
 //
-// The private key is read from keys/private/diagnostic (relative to the repo root).
+// Keys are read relative to the repo root:
+//   - keys/private/diagnostic-pq.txt  post-quantum age identity, for reports
+//     from releases that embed diagnostic-pq.pub
+//   - keys/private/diagnostic         legacy SSH ed25519 key, for reports from
+//     older releases that embedded the SSH public key
+//
+// Whichever of the two exists is loaded; age picks the one the report was
+// encrypted to.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"filippo.io/age"
 	"filippo.io/age/agessh"
+)
+
+const (
+	pqKeyPath     = "keys/private/diagnostic-pq.txt"
+	legacyKeyPath = "keys/private/diagnostic"
 )
 
 func main() {
@@ -33,16 +47,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	keyPath := "keys/private/diagnostic"
-	privKeyBytes, err := os.ReadFile(keyPath)
+	ids, err := loadIdentities()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "read private key %s: %v\n", keyPath, err)
-		os.Exit(1)
-	}
-
-	id, err := agessh.ParseIdentity(privKeyBytes)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "parse identity: %v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
@@ -53,7 +60,7 @@ func main() {
 	}
 	defer f.Close()
 
-	r, err := age.Decrypt(f, id)
+	r, err := age.Decrypt(f, ids...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "decrypt: %v\n", err)
 		os.Exit(1)
@@ -63,4 +70,37 @@ func main() {
 		fmt.Fprintf(os.Stderr, "write: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// loadIdentities returns every diagnostic identity present on disk. A missing
+// key file is skipped; an unreadable or unparseable one is an error.
+func loadIdentities() ([]age.Identity, error) {
+	var ids []age.Identity
+
+	if f, err := os.Open(pqKeyPath); err == nil {
+		pq, perr := age.ParseIdentities(f)
+		f.Close()
+		if perr != nil {
+			return nil, fmt.Errorf("parse %s: %w", pqKeyPath, perr)
+		}
+		ids = append(ids, pq...)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read %s: %w", pqKeyPath, err)
+	}
+
+	if b, err := os.ReadFile(legacyKeyPath); err == nil {
+		id, perr := agessh.ParseIdentity(b)
+		if perr != nil {
+			return nil, fmt.Errorf("parse %s: %w", legacyKeyPath, perr)
+		}
+		ids = append(ids, id)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read %s: %w", legacyKeyPath, err)
+	}
+
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("no diagnostic key found (looked for %s and %s)", pqKeyPath, legacyKeyPath)
+	}
+
+	return ids, nil
 }
