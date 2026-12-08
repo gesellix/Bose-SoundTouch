@@ -447,7 +447,7 @@ export function Settings({ deviceId, targetIdentity = '', targetName = '', targe
                         <${SectionErrors} snapshot=${snapshot} section="sync" />
                         <${SectionResult} result=${actionResults.sync} />
                         ${snapshot.sync ? html`
-                            <fieldset class="settings-segmented" disabled=${Boolean(busy)}>
+                            <fieldset class="settings-segmented segmented" disabled=${Boolean(busy)}>
                                 <legend>Playback mode</legend>
                                 ${[
                                     ['SYNC_TO_ROOM', 'Video'],
