@@ -9,10 +9,7 @@ import { Sources } from './components/Sources.js';
 import { Zone } from './components/Zone.js';
 import { StereoPair } from './components/StereoPair.js';
 import { Recents } from './components/Recents.js';
-import { TuneInBrowser } from './components/TuneInBrowser.js';
-import { RadioBrowser } from './components/RadioBrowser.js';
-import { Library } from './components/Library.js';
-import { PlayURL } from './components/PlayURL.js';
+import { Browse, BROWSE_TABS, isBrowseTab } from './components/Browse.js';
 import { TTS } from './components/TTS.js';
 import { Announcements } from './components/Announcements.js';
 import { ContentPlaybackCommand } from './components/ContentPlaybackCommand.js';
@@ -37,6 +34,20 @@ import {
 import { zoneTopologyFingerprint } from './zonePresentation.mjs';
 
 const html = htm.bind(h);
+
+// The Browse tab to open and remember, read best-effort so the player still
+// renders when storage is unavailable.
+const BROWSE_TAB_STORAGE_KEY = 'aftertouch.player.browseTab';
+
+function readStoredBrowseTab() {
+    try {
+        const stored = localStorage.getItem(BROWSE_TAB_STORAGE_KEY);
+        if (isBrowseTab(stored)) return stored;
+    } catch (err) {
+        // fall through to the default
+    }
+    return BROWSE_TABS[0].id;
+}
 
 // Reconnect backoff for the status socket, doubling from base to max.
 const RECONNECT_BASE_MS = 1000;
@@ -688,10 +699,7 @@ function App() {
             }
             return name;
         }
-        if (page === 'tunein') return 'TuneIn';
-        if (page === 'radiobrowser') return 'RadioBrowser';
-        if (page === 'library') return 'Library';
-        if (page === 'playurl') return 'Play URL';
+        if (isBrowseTab(page)) return 'Browse';
         if (page === 'tts') return 'TTS';
         return 'AfterTouch';
     };
@@ -791,6 +799,14 @@ function App() {
 
     const navigate = useCallback((p, id = null) => {
         setDetailOrigins([]);
+        // A page name doubles as the Browse tab, so remember it for the nav.
+        if (isBrowseTab(p)) {
+            try {
+                localStorage.setItem(BROWSE_TAB_STORAGE_KEY, p);
+            } catch (err) {
+                // Remembering the tab must not block navigation.
+            }
+        }
         setPage(p);
         setSelectedId(id);
     }, []);
@@ -902,29 +918,17 @@ function App() {
                     >
                         <img src="/app/static/img/speaker-mono.svg" alt="Devices" class="nav-device-icon" />
                     </a>
-                    <a href="#" class="${page === 'tunein' ? 'active' : ''}"
-                        onClick=${(e) => { e.preventDefault(); navigate('tunein'); }}
-                        title="TuneIn"
+                    <a href="#" class="${isBrowseTab(page) ? 'active' : ''}"
+                        onClick=${(e) => { e.preventDefault(); navigate(readStoredBrowseTab()); }}
+                        title="Browse"
                     >
-                        <img src="/app/static/img/tunein-mono.svg" alt="TuneIn" class="nav-tunein-icon" />
+                        <svg class="nav-browse-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"/>
+                            <path d="m21 21-4.35-4.35"/>
+                        </svg>
                     </a>
-                    <a href="#" class="${page === 'radiobrowser' ? 'active' : ''}"
-                        onClick=${(e) => { e.preventDefault(); navigate('radiobrowser'); }}
-                        title="RadioBrowser"
-                    >
-                        <img src="/app/static/img/radiobrowser-mono.svg" alt="RadioBrowser" class="nav-rb-icon" />
-                    </a>
-                    <a href="#" class="${page === 'playurl' ? 'active' : ''}"
-                        onClick=${(e) => { e.preventDefault(); navigate('playurl'); }}
-                        title="Play URL"
-                    >
-                        <img src="/app/static/img/link-mono.svg" alt="Play URL" class="nav-url-icon" />
-                    </a>
-                    <a href="#" class="${page === 'library' ? 'active' : ''}"
-                        onClick=${(e) => { e.preventDefault(); navigate('library'); }}
-                        title="Library"
-                        style="font-size:.75rem;font-weight:600;letter-spacing:.02em"
-                    >Lib</a>
                     <a href="#" class="${page === 'tts' ? 'active' : ''}"
                         onClick=${(e) => { e.preventDefault(); navigate('tts'); }}
                         title="TTS"
@@ -983,37 +987,18 @@ function App() {
                         recentsRefreshToken=${recentsRefreshToken}
                         onNavigate=${navigate}
                     />
-                ` : page === 'tunein' ? html`
-                    <${TuneInBrowser}
-                        key="tunein-browser"
-                        devices=${devices}
-                        onPlaybackRequest=${startContentPlayback}
-                        playbackBusy=${contentPlaybackBusy}
-                    />
-                ` : page === 'radiobrowser' ? html`
-                    <${RadioBrowser}
-                        key="radiobrowser-browser"
-                        devices=${devices}
-                        onPlaybackRequest=${startContentPlayback}
-                        playbackBusy=${contentPlaybackBusy}
-                    />
-                ` : page === 'playurl' ? html`
-                    <${PlayURL}
-                        key="play-url"
-                        devices=${devices}
-                        onPlaybackRequest=${startContentPlayback}
-                        playbackBusy=${contentPlaybackBusy}
-                    />
-                ` : page === 'tts' ? html`
-                    <${TTS} key="tts" devices=${devices} serverServiceUrl=${version?.service_url || ''} />
-                ` : page === 'library' ? html`
-                    <${Library}
-                        key="library"
+                ` : isBrowseTab(page) ? html`
+                    <${Browse}
+                        key="browse"
+                        tab=${page}
+                        onSelectTab=${navigate}
                         devices=${devices}
                         onPlaybackRequest=${startContentPlayback}
                         onStatusReadback=${mergeDeviceReadback}
                         playbackBusy=${contentPlaybackBusy}
                     />
+                ` : page === 'tts' ? html`
+                    <${TTS} key="tts" devices=${devices} serverServiceUrl=${version?.service_url || ''} />
                 ` : null}
             </main>
 

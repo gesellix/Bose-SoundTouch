@@ -263,10 +263,7 @@ img { display: block; max-width: 100%; }
     }
 }
 
-.nav-links a.active .nav-tunein-icon,
-.nav-links a.active .nav-rb-icon,
-.nav-links a.active .nav-device-icon,
-.nav-links a.active .nav-url-icon {
+.nav-links a.active .nav-device-icon {
     filter: none;
     opacity: 1;
 }
@@ -277,15 +274,12 @@ img { display: block; max-width: 100%; }
         color: var(--text);
         box-shadow: inset 0 0 0 1px var(--border);
     }
-    .nav-links a.active .nav-tunein-icon,
-    .nav-links a.active .nav-rb-icon,
-    .nav-links a.active .nav-device-icon,
-    .nav-links a.active .nav-url-icon {
+    .nav-links a.active .nav-device-icon {
         filter: invert(1);
     }
 }
 
-.nav-tunein-icon, .nav-rb-icon, .nav-device-icon, .nav-url-icon { height: 20px; display: block; filter: var(--nav-icon-filter); opacity: .75; transition: filter .15s; }
+.nav-device-icon { height: 20px; display: block; filter: var(--nav-icon-filter); opacity: .75; transition: filter .15s; }
 .nav-discover-icon { height: 24px; display: block; filter: var(--nav-icon-filter); opacity: .75; transition: filter .15s; }
 .nav-discover-icon.buzzing { animation: buzzing 0.3s linear infinite; opacity: 1; }
 
@@ -296,11 +290,17 @@ img { display: block; max-width: 100%; }
     75% { transform: rotate(-15deg); }
     100% { transform: rotate(0deg); }
 }
-.nav-links a:hover .nav-tunein-icon, .nav-links a.active .nav-tunein-icon,
-.nav-links a:hover .nav-rb-icon, .nav-links a.active .nav-rb-icon,
 .nav-links a:hover .nav-device-icon, .nav-links a.active .nav-device-icon,
-.nav-links a:hover .nav-url-icon, .nav-links a.active .nav-url-icon,
 .nav-links .btn-icon:hover .nav-discover-icon { opacity: 1; }
+
+/* ── Browse ──────────────────────────────────────────────────────────────── */
+/* One navigation entry for the four "find something to play" views (issue
+   755). The tabs reuse the Settings page's segmented control (.segmented), so
+   the border/selected treatment and the 44px touch targets match it, and the
+   theme variables carry both through light and dark. Only the width is
+   narrower: four labels have to fit next to each other on a phone. */
+.browse-tabs { margin-bottom: 1rem; }
+.segmented.browse-tabs label { min-width: 6.5rem; padding-left: .7rem; padding-right: .7rem; }
 
 /* ── Main content ─────────────────────────────────────────────────────────── */
 .main-content { flex: 1; padding: 1.5rem 1.25rem; max-width: 960px; width: 100%; margin: 0 auto; }
@@ -696,13 +696,13 @@ img { display: block; max-width: 100%; }
     justify-content: center;
     text-decoration: none;
 }
-.settings-segmented { border: 0; }
-.settings-segmented legend {
+.segmented { border: 0; }
+.segmented legend {
     margin-bottom: .4rem;
     color: var(--text-dim);
     font-size: .75rem;
 }
-.settings-segmented label {
+.segmented label {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -714,26 +714,26 @@ img { display: block; max-width: 100%; }
     cursor: pointer;
     font-size: .85rem;
 }
-.settings-segmented:disabled label { cursor: not-allowed; opacity: .6; }
-.settings-segmented label:first-of-type { border-radius: 4px 0 0 4px; }
-.settings-segmented label:last-of-type { margin-left: -1px; border-radius: 0 4px 4px 0; }
-.settings-segmented label.selected {
+.segmented:disabled label { cursor: not-allowed; opacity: .6; }
+.segmented label:first-of-type { border-radius: 4px 0 0 4px; }
+.segmented label:last-of-type { margin-left: -1px; border-radius: 0 4px 4px 0; }
+.segmented label.selected {
     position: relative;
     border-color: var(--accent);
     background: var(--accent);
     color: var(--accent-fg);
 }
-.settings-segmented input {
+.segmented input {
     position: absolute;
     width: 1px;
     height: 1px;
     opacity: 0;
 }
-.settings-segmented input:focus + span { outline: 2px solid currentColor; outline-offset: 3px; }
+.segmented input:focus + span { outline: 2px solid currentColor; outline-offset: 3px; }
 
 @supports selector(:focus-visible) {
     .settings-toggle input:focus:not(:focus-visible) + .settings-toggle-track,
-    .settings-segmented input:focus:not(:focus-visible) + span { outline: none; }
+    .segmented input:focus:not(:focus-visible) + span { outline: none; }
 }
 .settings-data-list { margin-bottom: .6rem; }
 .settings-data-list > div {
@@ -798,8 +798,9 @@ img { display: block; max-width: 100%; }
     .settings-field select { width: 100%; }
     .settings-command-row { align-items: stretch; flex-direction: column; }
     .settings-command-row .settings-action { width: 100%; }
-    .settings-segmented { display: flex; }
-    .settings-segmented label { min-width: 0; flex: 1; }
+    .segmented { display: flex; }
+    .segmented label { min-width: 0; flex: 1; }
+    .segmented.browse-tabs label { min-width: 0; }
     .settings-source-row { grid-template-columns: 1fr; }
     .settings-source-row .settings-action { width: 100%; }
 }
