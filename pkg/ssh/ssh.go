@@ -44,7 +44,8 @@ func (c *Client) getConfig() *ssh.ClientConfig {
 		// Not verified on purpose: speakers log root in with an empty password,
 		// and the ones we checked present the same host key, which comes with
 		// the firmware. A pinned key would prove nothing about the device.
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // nosemgrep: go.lang.security.audit.crypto.insecure_ssh.avoid-ssh-insecure-ignore-host-key
+		// nosemgrep: go.lang.security.audit.crypto.insecure_ssh.avoid-ssh-insecure-ignore-host-key
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		Timeout:         10 * time.Second,
 		Config: ssh.Config{
 			KeyExchanges: []string{
