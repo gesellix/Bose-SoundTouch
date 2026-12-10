@@ -609,7 +609,9 @@ func (app *WebApp) awaitPriorGlobalWebSocketWrites() {
 
 // HandleWebSocket handles WebSocket connections for real-time updates
 func (app *WebApp) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
-	conn, err := app.Upgrader.Upgrade(w, r, nil)
+	// app.Upgrader checks the Origin (checkWebSocketOrigin, set in NewWebApp);
+	// Semgrep only looks for CheckOrigin next to the call.
+	conn, err := app.Upgrader.Upgrade(w, r, nil) // nosemgrep: go.gorilla.security.audit.websocket-missing-origin-check.websocket-missing-origin-check
 	if err != nil {
 		log.Printf("WebSocket upgrade failed: %v", err)
 		return
@@ -1402,7 +1404,9 @@ func (app *WebApp) HandleDeviceWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	conn, err := app.Upgrader.Upgrade(w, r, nil)
+	// app.Upgrader checks the Origin (checkWebSocketOrigin, set in NewWebApp);
+	// Semgrep only looks for CheckOrigin next to the call.
+	conn, err := app.Upgrader.Upgrade(w, r, nil) // nosemgrep: go.gorilla.security.audit.websocket-missing-origin-check.websocket-missing-origin-check
 	if err != nil {
 		log.Printf("Device WebSocket upgrade failed for %s: %v", sanitizeLog(deviceID), err)
 		return
