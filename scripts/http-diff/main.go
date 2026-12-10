@@ -175,7 +175,9 @@ func normalize(body string) string {
 
 	// Try JSON
 	if strings.HasPrefix(body, "{") || strings.HasPrefix(body, "[") {
-		var obj interface{}
+		// encoding/json only builds maps, slices and plain values here; no
+		// types are instantiated from the input, so nothing to deserialize unsafely.
+		var obj interface{} // nosemgrep: go.lang.security.deserialization.unsafe-deserialization-interface.go-unsafe-deserialization-interface
 		if err := json.Unmarshal([]byte(body), &obj); err == nil {
 			// Mask some JSON fields if they are common
 			maskJSON(obj)

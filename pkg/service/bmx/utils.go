@@ -50,7 +50,9 @@ func fetchJSONGeneric(client *http.Client, fetchURL string, allowedHosts map[str
 		return nil, err
 	}
 
-	var result interface{}
+	// encoding/json only builds maps, slices and plain values here; no
+	// types are instantiated from the input, so nothing to deserialize unsafely.
+	var result interface{} // nosemgrep: go.lang.security.deserialization.unsafe-deserialization-interface.go-unsafe-deserialization-interface
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, err
 	}
