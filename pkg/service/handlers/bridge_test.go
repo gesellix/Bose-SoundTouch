@@ -52,18 +52,22 @@ func TestSpotifyBridge(t *testing.T) {
 		switch r.URL.Path {
 		case "/token":
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"access_token":  "access-123",
 				"refresh_token": "refresh-123",
 				"expires_in":    3600,
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		case "/me":
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"id":           "spotify-user",
 				"display_name": "Spotify User",
 				"email":        "user@example.com",
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		}
 	}))
 	defer ts.Close()

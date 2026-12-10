@@ -28,11 +28,13 @@ func TestPushAmazonCredentials_FullRoundTrip(t *testing.T) {
 		switch r.URL.Query().Get("action") {
 		case "getInfo":
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"status":       101,
 				"statusString": "OK",
 				"publicKey":    base64.StdEncoding.EncodeToString(speakerPublicBytes),
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 
 		case "addUser":
 			if err := r.ParseForm(); err != nil {

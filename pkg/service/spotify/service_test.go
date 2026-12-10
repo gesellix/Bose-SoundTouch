@@ -95,12 +95,14 @@ func TestGetFreshTokenRefreshesExpired(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"access_token":  "new-access-token",
 			"token_type":    "Bearer",
 			"expires_in":    3600,
 			"refresh_token": "new-refresh-token",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer tokenServer.Close()
 
@@ -191,21 +193,25 @@ func TestResolveEntityFetchesFromAPI(t *testing.T) {
 
 		switch r.URL.Path {
 		case "/tracks/abc123":
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"name": "Test Track",
 				"album": map[string]interface{}{
 					"images": []map[string]interface{}{
 						{"url": "http://img.example.com/track.jpg"},
 					},
 				},
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		case "/albums/xyz789":
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"name": "Test Album",
 				"images": []map[string]interface{}{
 					{"url": "http://img.example.com/album.jpg"},
 				},
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -331,11 +337,13 @@ func TestExchangeCodeAndStore(t *testing.T) {
 			}
 
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"access_token":  "new-at",
 				"refresh_token": "new-rt",
 				"expires_in":    3600,
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		default:
 			t.Errorf("unexpected grant_type: %s", r.Form.Get("grant_type"))
 			http.Error(w, "bad request", 400)
@@ -349,11 +357,13 @@ func TestExchangeCodeAndStore(t *testing.T) {
 		if auth != "Bearer new-at" {
 			t.Errorf("expected Bearer new-at, got %s", auth)
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"id":           "spotify-user-123",
 			"display_name": "Spotify User",
 			"email":        "user@spotify.com",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer profileServer.Close()
 
@@ -405,19 +415,23 @@ func TestExchangeCodeAndStore(t *testing.T) {
 func TestExchangeCodeAndStoreRelinkKeepsBoseSecret(t *testing.T) {
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"access_token":  "relinked-at",
 			"refresh_token": "relinked-rt",
 			"expires_in":    3600,
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer tokenServer.Close()
 
 	profileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"id":           "spotify-user-123",
 			"display_name": "Spotify User",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer profileServer.Close()
 

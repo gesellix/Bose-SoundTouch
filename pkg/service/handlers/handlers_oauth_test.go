@@ -109,12 +109,14 @@ func TestHandleBoseAmazonToken_LocalResponse_ByRefreshToken(t *testing.T) {
 			t.Errorf("expected grant_type=refresh_token, got %s", r.Form.Get("grant_type"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"access_token":  "Atza|new-access-token",
 			"token_type":    "Bearer",
 			"expires_in":    3600,
 			"refresh_token": "Atzr|new-refresh-token",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer tokenServer.Close()
 
