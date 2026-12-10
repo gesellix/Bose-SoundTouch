@@ -97,11 +97,13 @@ func TestExchangeCodeAndStore(t *testing.T) {
 			}
 
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			if err := json.NewEncoder(w).Encode(map[string]interface{}{
 				"access_token":  "new-at",
 				"refresh_token": "new-rt",
 				"expires_in":    3600,
-			})
+			}); err != nil {
+				t.Errorf("encode response: %v", err)
+			}
 		default:
 			t.Errorf("unexpected grant_type: %s", r.Form.Get("grant_type"))
 			http.Error(w, "bad request", 400)
@@ -115,11 +117,13 @@ func TestExchangeCodeAndStore(t *testing.T) {
 		if auth != "Bearer new-at" {
 			t.Errorf("expected Bearer new-at, got %s", auth)
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"user_id": "amzn1.account.TESTUSER123",
 			"name":    "Amazon User",
 			"email":   "user@amazon.com",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer profileServer.Close()
 
@@ -191,12 +195,14 @@ func TestRefreshAccessToken(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"access_token":  "new-access-token",
 			"token_type":    "Bearer",
 			"expires_in":    3600,
 			"refresh_token": "new-refresh-token",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer tokenServer.Close()
 
@@ -232,12 +238,14 @@ func TestGetFreshTokenRefreshesExpired(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"access_token":  "new-access-token",
 			"token_type":    "Bearer",
 			"expires_in":    3600,
 			"refresh_token": "new-refresh-token",
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 	defer tokenServer.Close()
 

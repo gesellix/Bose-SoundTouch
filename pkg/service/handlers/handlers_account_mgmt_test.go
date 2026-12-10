@@ -169,7 +169,10 @@ func TestHandleMgmtUpdateAccountLanguage(t *testing.T) {
 	r.Post("/mgmt/accounts/{accountId}/language", server.HandleMgmtUpdateAccountLanguage)
 
 	t.Run("Valid Language de", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"language": "de"})
+		body, err := json.Marshal(map[string]string{"language": "de"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest("POST", "/mgmt/accounts/1234567/language", bytes.NewBuffer(body))
 		w := httptest.NewRecorder()
 
@@ -186,7 +189,10 @@ func TestHandleMgmtUpdateAccountLanguage(t *testing.T) {
 	})
 
 	t.Run("Invalid Language fr", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"language": "fr"})
+		body, err := json.Marshal(map[string]string{"language": "fr"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest("POST", "/mgmt/accounts/1234567/language", bytes.NewBuffer(body))
 		w := httptest.NewRecorder()
 
@@ -237,7 +243,10 @@ func TestHandleMgmtUpdateAccountProviderSetting(t *testing.T) {
 			"key":         "STREAMING_QUALITY",
 			"value":       "3",
 		}
-		body, _ := json.Marshal(payload)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest("POST", "/mgmt/accounts/1234567/provider-settings", bytes.NewBuffer(body))
 		w := httptest.NewRecorder()
 
@@ -268,7 +277,10 @@ func TestHandleMgmtUpdateAccountProviderSetting(t *testing.T) {
 			"key":         "NON_EXISTENT",
 			"value":       "val",
 		}
-		body, _ := json.Marshal(payload)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest("POST", "/mgmt/accounts/1234567/provider-settings", bytes.NewBuffer(body))
 		w := httptest.NewRecorder()
 
@@ -446,7 +458,10 @@ func TestHandleMgmtUpdateAccountPresetSync(t *testing.T) {
 
 	for _, mode := range []string{"off", "on", "auto"} {
 		t.Run("accepts "+mode, func(t *testing.T) {
-			body, _ := json.Marshal(map[string]string{"preset_sync": mode})
+			body, err := json.Marshal(map[string]string{"preset_sync": mode})
+			if err != nil {
+				t.Fatal(err)
+			}
 			req := httptest.NewRequest("POST", "/mgmt/accounts/"+accountID+"/preset-sync", bytes.NewBuffer(body))
 			w := httptest.NewRecorder()
 
@@ -464,7 +479,10 @@ func TestHandleMgmtUpdateAccountPresetSync(t *testing.T) {
 	}
 
 	t.Run("rejects an unknown mode", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"preset_sync": "sometimes"})
+		body, err := json.Marshal(map[string]string{"preset_sync": "sometimes"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest("POST", "/mgmt/accounts/"+accountID+"/preset-sync", bytes.NewBuffer(body))
 		w := httptest.NewRecorder()
 

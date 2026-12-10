@@ -35,9 +35,11 @@ func mockCloudTTS(t *testing.T, audio string) *httptest.Server {
 	t.Helper()
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		if err := json.NewEncoder(w).Encode(map[string]string{
 			"audioContent": base64.StdEncoding.EncodeToString([]byte(audio)),
-		})
+		}); err != nil {
+			t.Errorf("encode response: %v", err)
+		}
 	}))
 }
 
