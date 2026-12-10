@@ -95,6 +95,19 @@ jobs:
               --sarif --output semgrep.sarif
         continue-on-error: true
 
+      # Code scanning opens an alert for every result in the SARIF, including
+      # those Semgrep marks as suppressed by a `nosemgrep` comment. Drop them
+      # before the upload, so a reviewed suppression in the code also closes
+      # the alert.
+      - name: Drop suppressed Semgrep results
+        if: always()
+        run: |
+          [ -f semgrep.sarif ] || exit 0
+          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' \
+            semgrep.sarif > semgrep.filtered.sarif
+          mv semgrep.filtered.sarif semgrep.sarif
+        continue-on-error: true
+
       - name: Upload Semgrep SARIF results
         if: always()
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
