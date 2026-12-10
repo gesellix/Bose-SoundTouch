@@ -90,7 +90,8 @@ func ComputeSharedSecret(privateKey *big.Int, remotePublicKeyBytes []byte) []byt
 func DeriveKeys(sharedSecret []byte) (encKey, macKey []byte) {
 	// SHA-1 is what the ZeroConf protocol specifies; the speaker derives the
 	// same keys, so a different hash would break the exchange.
-	h := sha1.Sum(sharedSecret) // nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
+	h := sha1.Sum(sharedSecret)
 	baseKey := h[:16]
 
 	hEnc := hmac.New(sha1.New, baseKey)
