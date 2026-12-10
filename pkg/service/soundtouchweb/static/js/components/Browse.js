@@ -17,6 +17,13 @@ export const BROWSE_TABS = [
     { id: 'library', label: 'Library' },
 ];
 
+// On a phone the four tabs share the screen width and "RadioBrowser" no longer
+// fits on one line. A <wbr> where a lowercase letter meets a capital lets the browser wrap the
+// label there when it has to, while it reads unchanged when there is room.
+function withWordBreaks(label) {
+    return label.replace(/([a-z])([A-Z])/g, '$1|$2').split('|').flatMap((part, i) => (i === 0 ? [part] : [html`<wbr />`, part]));
+}
+
 export function isBrowseTab(page) {
     return BROWSE_TABS.some(tab => tab.id === page);
 }
@@ -41,7 +48,7 @@ export function Browse({
                             checked=${tab === id}
                             onChange=${() => onSelectTab(id)}
                         />
-                        <span>${label}</span>
+                        <span>${withWordBreaks(label)}</span>
                     </label>
                 `)}
             </fieldset>
