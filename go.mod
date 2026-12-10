@@ -1,6 +1,6 @@
 module github.com/gesellix/bose-soundtouch
 
-go 1.27.4
+go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
@@ -16,11 +16,11 @@ require (
 	github.com/srwiley/oksvg v0.0.0-20261206015105-b66d710fef9d
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
 	github.com/urfave/cli/v2 v2.27.7
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.48.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
 )
 
 require (
@@ -30,5 +30,5 @@ require (
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/xrash/smetrics v0.0.0-20261013231157-39c47d93efba // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )

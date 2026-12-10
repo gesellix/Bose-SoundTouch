@@ -163,7 +163,7 @@ docs/                  # Long-form analysis, guides, troubleshooting
 
 ## Key technologies
 
-- **Go 1.27.4+**
+- **Go 1.27.5+**
 - **chi v5** — HTTP router
 - **gorilla/websocket** — WebSocket for real-time events
 - **hashicorp/mdns** — mDNS device discovery
