@@ -300,15 +300,13 @@ func (s *Server) HandleMargePowerOn(w http.ResponseWriter, r *http.Request) {
 			sanitizeLog(deviceIP), sanitizeLog(remoteHost), sanitizeLog(deviceID))
 	}
 
-	target := remoteHost
-	if target == "" {
-		// RemoteAddr was unparseable (shouldn't happen under net/http) —
-		// fall back to the body so we don't silently skip the push.
-		target = deviceIP
-	}
-
-	if target != "" {
-		go s.PrimeDeviceWithSpotify(target)
+	// No fallback to the body when the source address is unknown (only an
+	// empty RemoteAddr gets here): skipping one priming is better than
+	// pushing a Spotify token to whatever host the body names.
+	if remoteHost == "" {
+		log.Printf("[Marge] power_on for device %s has no source address — skipping the Spotify priming", sanitizeLog(deviceID))
+	} else {
+		go s.PrimeDeviceWithSpotify(remoteHost)
 	}
 
 	w.WriteHeader(http.StatusOK)
