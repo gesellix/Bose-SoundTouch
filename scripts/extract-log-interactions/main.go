@@ -96,7 +96,9 @@ func printAppInteraction(typ, payload, ts, id string) {
 	fmt.Println()
 
 	// Try to prettify if it's JSON
-	var obj interface{}
+	// encoding/json only builds maps, slices and plain values here; no
+	// types are instantiated from the input, so nothing to deserialize unsafely.
+	var obj interface{} // nosemgrep: go.lang.security.deserialization.unsafe-deserialization-interface.go-unsafe-deserialization-interface
 	if err := json.Unmarshal([]byte(payload), &obj); err == nil {
 		pretty, _ := json.MarshalIndent(obj, "", "  ")
 		fmt.Printf("/*\n%s\n*/\n", string(pretty))
