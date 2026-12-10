@@ -716,7 +716,9 @@ img { display: block; max-width: 100%; }
 }
 .segmented:disabled label { cursor: not-allowed; opacity: .6; }
 .segmented label:first-of-type { border-radius: 4px 0 0 4px; }
-.segmented label:last-of-type { margin-left: -1px; border-radius: 0 4px 4px 0; }
+/* Neighbours share one border line, however many options the control has. */
+.segmented label + label { margin-left: -1px; }
+.segmented label:last-of-type { border-radius: 0 4px 4px 0; }
 .segmented label.selected {
     position: relative;
     border-color: var(--accent);
