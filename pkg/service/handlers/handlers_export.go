@@ -207,12 +207,16 @@ func (s *Server) buildDiagnosticArchive() ([]byte, error) {
 
 // diagHTTPClient returns an HTTP client suited for internal diagnostic fetches:
 // short timeout and TLS verification skipped so it can call the service's own
-// HTTPS endpoint without the CA being trusted by the host OS.
+// HTTPS endpoint without the CA being trusted by the host OS. It still
+// refuses anything older than TLS 1.2, which the service itself never offers.
 func diagHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				MinVersion:         tls.VersionTLS12,
+			},
 		},
 	}
 }
