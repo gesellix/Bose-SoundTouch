@@ -80,6 +80,8 @@ func HandleDescribe(w http.ResponseWriter, r *http.Request) {
 
 	id = safeGuideID(id)
 
+	// Test mock: id is reduced to safe characters by safeGuideID above.
+	// nosemgrep: go.lang.security.injection.raw-html-format.raw-html-format
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>`+
 		`<opml version="1">`+
 		`<head><title>%s</title><status>200</status></head>`+
