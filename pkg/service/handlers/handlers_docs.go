@@ -85,6 +85,8 @@ func (s *Server) HandleDocs(w http.ResponseWriter, r *http.Request) {
 	titleSafe := html.EscapeString(path)
 
 	w.Header().Set("Content-Type", "text/html")
+	// Only titleSafe comes from the request, escaped above (see the comment there).
+	// nosemgrep: go.lang.security.injection.raw-html-format.raw-html-format
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html>
 <head>
