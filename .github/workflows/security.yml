@@ -75,6 +75,11 @@ jobs:
       # from .github/semgrep/Dockerfile, where Dependabot keeps it current.
       # `semgrep scan` exits 0 even with findings; they go to code scanning
       # via the SARIF upload below.
+      # docs/layouts holds the Hugo templates of the docs site. Their HTML
+      # rules don't fit Go templates (Hugo escapes values by context), and
+      # the site only renders our own content. Excluded with --exclude
+      # rather than a .semgrepignore, which would replace Semgrep's default
+      # ignore list.
       - name: Run Semgrep security analysis
         run: |
           image=$(awk '$1 == "FROM" { print $2; exit }' .github/semgrep/Dockerfile)
@@ -86,6 +91,7 @@ jobs:
               --config p/secrets \
               --config p/golang \
               --metrics=off \
+              --exclude=docs/layouts \
               --sarif --output semgrep.sarif
         continue-on-error: true
 
