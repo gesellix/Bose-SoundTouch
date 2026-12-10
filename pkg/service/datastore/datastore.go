@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"os"
 	"path/filepath"
 	"sort"
@@ -3335,7 +3335,7 @@ func (ds *DataStore) RecordActivity(kind, id string, detail map[string]interface
 	// silently overwriting one another instead of both being recorded. Not
 	// a security-sensitive use of randomness — only affects filename
 	// uniqueness, not any value that's compared or kept secret.
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
+	// (The nosemgrep for math/rand sits on the import, where Semgrep reports it.)
 	filename := fmt.Sprintf("%d_%d_%s.json", now.UnixNano(), rand.Int63n(1_000_000), id) //nolint:gosec
 	path := filepath.Join(dir, filename)
 

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand"
+	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"net"
 	"net/http"
 	"net/url"
@@ -1626,7 +1626,8 @@ func randomJitter(upperBound time.Duration) time.Duration {
 		return 0
 	}
 
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
+	// math/rand on purpose: retry jitter only, nothing secret depends on it
+	// (the nosemgrep for that sits on the import, where Semgrep reports it).
 	return time.Duration(rand.Int63n(int64(upperBound))) //nolint:gosec
 }
 
