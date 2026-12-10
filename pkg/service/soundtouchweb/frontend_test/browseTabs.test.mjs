@@ -34,3 +34,11 @@ test('Browse remembers the last tab and falls back to the first', () => {
     assert.match(app, /const stored = localStorage\.getItem\(BROWSE_TAB_STORAGE_KEY\);/);
     assert.match(app, /return BROWSE_TABS\[0\]\.id;/);
 });
+
+test('segmented options share one border line however many there are', async () => {
+    const css = await readFile(new URL('../css/app.css', js), 'utf8');
+    // Pulling only the last option left collapses the border of a two-option
+    // control, but leaves double lines between the middle Browse tabs.
+    assert.match(css, /\.segmented label \+ label \{ margin-left: -1px; \}/);
+    assert.doesNotMatch(css, /\.segmented label:last-of-type \{[^}]*margin-left/);
+});
