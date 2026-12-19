@@ -311,13 +311,8 @@ func (cm *CertificateManager) newCA() (certPEM, keyPEM []byte, err error) {
 	}
 
 	template := x509.Certificate{
-		SerialNumber: serialNumber,
-		Subject: pkix.Name{
-			Organization: []string{"AfterTouch"},
-			// The date keeps the names of the old and the new CA apart while a
-			// speaker trusts both, see ActivateNextCA.
-			CommonName: "AfterTouch Local Root CA " + notBefore.UTC().Format("2006-01-02"),
-		},
+		SerialNumber:          serialNumber,
+		Subject:               cm.caName(notBefore, serialNumber),
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
@@ -335,6 +330,22 @@ func (cm *CertificateManager) newCA() (certPEM, keyPEM []byte, err error) {
 	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
 
 	return certPEM, keyPEM, nil
+}
+
+// caName is different for every CA, because a speaker can trust several at a
+// time: the old and the new one during a replacement, or those of more than one
+// AfterTouch. The unit names the host, to tell whose CA it is.
+func (cm *CertificateManager) caName(created time.Time, serial *big.Int) pkix.Name {
+	name := pkix.Name{
+		Organization: []string{"AfterTouch"},
+		CommonName:   fmt.Sprintf("AfterTouch Local Root CA %s %x", created.UTC().Format("2006-01-02"), serial.FillBytes(make([]byte, 16))[:3]),
+	}
+
+	if cm.CommonName != "" {
+		name.OrganizationalUnit = []string{cm.CommonName}
+	}
+
+	return name
 }
 
 // GenerateCertificate generates a certificate for the given domains signed by the CA.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -75,14 +74,9 @@ func (s *Server) rotateCA(skipUnreachable bool) (string, error) {
 
 	crypto := s.sm.Crypto
 
-	current, err := os.ReadFile(crypto.GetCACertPath())
-	if err != nil {
-		return "", fmt.Errorf("read the current CA: %w", err)
-	}
-
 	currentCert := crypto.CACert()
 	if currentCert == nil {
-		return "", errors.New("the current CA certificate is damaged")
+		return "", errors.New("the current CA certificate is missing or damaged")
 	}
 
 	next, err := crypto.PrepareNextCA()
@@ -92,21 +86,20 @@ func (s *Server) rotateCA(skipUnreachable bool) (string, error) {
 
 	nextCert := crypto.NextCACert()
 
-	both := append(append([]byte{}, current...), next...)
-
 	speakers, err := s.forEachSpeaker(func(ip string) (caOutcome, error) {
 		cas := s.sm.ReadSpeakerCAs(ip)
 
 		switch {
 		case !cas.Reachable:
 			return caUnreachable, nil
-		case !cas.Trusts(currentCert) && !cas.Trusts(nextCert):
+		case cas.Trusts(nextCert):
+			return caDone, nil // from an earlier attempt
+		case !cas.Trusts(currentCert):
 			return caUnaffected, nil
-		case cas.Trusts(currentCert) && cas.Trusts(nextCert):
-			return caDone, nil
 		}
 
-		_, installErr := s.sm.TrustCACertFromBytes(ip, both)
+		// The current one stays, nothing is obsolete before the switch.
+		_, installErr := s.sm.TrustCACertFromBytes(ip, next)
 
 		return caDone, installErr
 	})
@@ -247,7 +240,7 @@ func (s *Server) cleanUpPreviousCA(now time.Time) {
 			return caUnreachable, nil
 		case !cas.Trusts(current) && !cas.Trusts(previous):
 			return caUnaffected, nil
-		case cas.Trusts(current) && cas.Installed() <= 1:
+		case cas.Trusts(current) && !cas.Trusts(previous):
 			return caDone, nil
 		}
 

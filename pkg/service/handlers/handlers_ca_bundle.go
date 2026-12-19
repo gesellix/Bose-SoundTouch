@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"crypto/x509"
 	"fmt"
 
 	"github.com/gesellix/bose-soundtouch/pkg/service/health"
@@ -12,8 +13,8 @@ import (
 // bundle by:
 //
 //  1. Copying .original back over the live ca-bundle.crt via SSH.
-//  2. Re-injecting the AfterTouch CA via TrustCACert so the speaker
-//     continues to trust AfterTouch's TLS certificate.
+//  2. Re-injecting the AfterTouch CA, and those of other AfterTouch
+//     instances the speaker had, so that it continues to trust AfterTouch's TLS certificate.
 func (s *Server) restoreAndInjectCAFix(target health.Target) (string, error) {
 	if target.Device == "" {
 		return "", fmt.Errorf("device is required")
@@ -24,12 +25,8 @@ func (s *Server) restoreAndInjectCAFix(target health.Target) (string, error) {
 		return "", fmt.Errorf("locate device %s: %w", target.Device, err)
 	}
 
-	if err := s.sm.RestoreCABundleFromOriginal(deviceIP); err != nil {
+	if err := s.sm.RestoreCABundle(deviceIP); err != nil {
 		return "", fmt.Errorf("restore CA bundle on device %s: %w", target.Device, err)
-	}
-
-	if _, err := s.sm.TrustCACert(deviceIP); err != nil {
-		return "", fmt.Errorf("re-inject AfterTouch CA on device %s after restore: %w", target.Device, err)
 	}
 
 	return fmt.Sprintf(
@@ -60,4 +57,32 @@ func (s *Server) injectCACertFix(target health.Target) (string, error) {
 		"Device %s: AfterTouch CA certificate installed in speaker's bundle.",
 		target.Device,
 	), nil
+}
+
+// removeOtherCAsFix is the FixFunc registered for
+// (CheckIDSpeakerCABundle, FixIDRemoveOtherCAs).
+func (s *Server) removeOtherCAsFix(target health.Target) (string, error) {
+	if target.Device == "" {
+		return "", fmt.Errorf("device is required")
+	}
+
+	deviceIP, err := s.resolveDeviceIDToIP(target.Device)
+	if err != nil {
+		return "", fmt.Errorf("locate device %s: %w", target.Device, err)
+	}
+
+	if _, err := s.sm.RemoveOtherCAs(deviceIP); err != nil {
+		return "", fmt.Errorf("remove other AfterTouch CAs from device %s: %w", target.Device, err)
+	}
+
+	return fmt.Sprintf("Device %s: only this AfterTouch's CA is left.", target.Device), nil
+}
+
+// knownCAs are all CAs of this instance, also those it used before.
+func (s *Server) knownCAs() []*x509.Certificate {
+	if s.sm == nil || s.sm.Crypto == nil {
+		return nil
+	}
+
+	return append(s.sm.Crypto.CAsInUse(), s.sm.Crypto.ReplacedCAs()...)
 }

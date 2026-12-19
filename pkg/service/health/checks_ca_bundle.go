@@ -1,6 +1,7 @@
 package health
 
 import (
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
@@ -23,6 +24,10 @@ const FixIDRestoreAndInjectCA = "restore_and_inject_ca"
 // Used when check (2) — AfterTouch CA present — fails.
 const FixIDInjectCACert = "inject_ca_cert"
 
+// FixIDRemoveOtherCAs is the registry ID of the fix that removes the CAs
+// of other AfterTouch instances from a speaker.
+const FixIDRemoveOtherCAs = "remove_other_cas"
+
 // caLabel is the AfterTouch sentinel written by TrustCACertFromBytes.
 // Keep in sync with setup.CALabel in pkg/service/setup/setup.go.
 // The health package deliberately avoids importing setup to keep its
@@ -33,18 +38,20 @@ const caLabel = "# AfterTouch"
 // verifies the integrity of the CA bundle on each speaker. probeFn must
 // return the live bundle content, the .original backup content, and
 // whether SSH succeeded. An empty bundle string means the file was
-// absent on the device.
+// absent on the device. ownCAFn returns the CA in use, knownCAsFn every
+// CA this AfterTouch has or had.
 func RegisterSpeakerCABundleCheck(
 	r *Registry,
 	ds *datastore.DataStore,
 	probeFn func(deviceIP string) (current, original string, sshOK bool),
 	ownCAFn func() *x509.Certificate,
+	knownCAsFn func() []*x509.Certificate,
 ) {
 	r.Register(Check{
 		ID:    CheckIDSpeakerCABundle,
 		Title: "Speaker CA bundle integrity",
 		Run: func() []Finding {
-			return runSpeakerCABundleCheck(ds, probeFn, ownCAFn)
+			return runSpeakerCABundleCheck(ds, probeFn, ownCAFn, knownCAsFn)
 		},
 	})
 }
@@ -53,6 +60,7 @@ func runSpeakerCABundleCheck(
 	ds *datastore.DataStore,
 	probeFn func(deviceIP string) (current, original string, sshOK bool),
 	ownCAFn func() *x509.Certificate,
+	knownCAsFn func() []*x509.Certificate,
 ) []Finding {
 	if ds == nil {
 		return nil
@@ -72,6 +80,11 @@ func runSpeakerCABundleCheck(
 		if ca := ownCAFn(); ca != nil {
 			ownCA = ca
 		}
+	}
+
+	var known []*x509.Certificate
+	if knownCAsFn != nil {
+		known = knownCAsFn()
 	}
 
 	var findings []Finding
@@ -160,16 +173,37 @@ func runSpeakerCABundleCheck(
 			findings = append(findings, Finding{
 				Severity: SeverityWarning,
 				Target:   target,
-				Message:  fmt.Sprintf("Device %s: the speaker trusts a different AfterTouch CA than the one in use", name),
-				Details: "The CA was probably replaced while the speaker wasn't reachable. " +
-					"It rejects HTTPS connections to this AfterTouch. Use the fix to install the current CA, then restart the speaker. " +
-					"If the speaker belongs to another AfterTouch instance, remove it from this one instead.",
+				Message:  fmt.Sprintf("Device %s: the speaker has the CA of another AfterTouch, but not this one's", name),
+				Details: "The CA was probably replaced while the speaker wasn't reachable, or the speaker belongs to another AfterTouch. " +
+					"It rejects HTTPS connections to this AfterTouch. Use the fix to install the current CA, then restart the speaker.",
 				QuickFixes: []QuickFix{{
 					ID:    FixIDInjectCACert,
 					Label: "Install the current CA on speaker",
 					Confirm: fmt.Sprintf(
-						"This will replace the AfterTouch CA certificate in the CA bundle on speaker %s. SSH access is required.",
+						"This will add the AfterTouch CA certificate to the CA bundle on speaker %s. SSH access is required.",
 						name,
+					),
+				}},
+			})
+		}
+
+		// Check (4): CAs of other AfterTouch instances. Only the operator
+		// knows whether the speaker still needs them.
+		if others := unknownCAs(current, known); len(known) > 0 && len(others) > 0 {
+			list := strings.Join(others, "; ")
+
+			findings = append(findings, Finding{
+				Severity: SeverityInfo,
+				Target:   target,
+				Message:  fmt.Sprintf("Device %s: trusts %d CA(s) of another AfterTouch", name, len(others)),
+				Details: "Nothing is wrong if you use the speaker with more than one AfterTouch. Otherwise they are probably left over from an earlier installation and can be removed. " +
+					"Found: " + list + ".",
+				QuickFixes: []QuickFix{{
+					ID:    FixIDRemoveOtherCAs,
+					Label: "Remove them from the speaker",
+					Confirm: fmt.Sprintf(
+						"Speaker %s will then reject HTTPS connections to any other AfterTouch. This removes: %s. SSH access is required.",
+						name, list,
 					),
 				}},
 			})
@@ -177,6 +211,48 @@ func runSpeakerCABundleCheck(
 	}
 
 	return findings
+}
+
+// unknownCAs describes the AfterTouch CAs in bundle that are not among
+// known. The host name is only in CAs created since v0.144.0.
+func unknownCAs(bundle string, known []*x509.Certificate) []string {
+	var out []string
+
+	seen := map[string]bool{}
+	for _, ca := range known {
+		seen[string(ca.Raw)] = true
+	}
+
+	parts := strings.Split(bundle, caLabel)
+
+	for i := 1; i < len(parts)-1; i += 2 {
+		for rest := []byte(parts[i]); ; {
+			var block *pem.Block
+
+			block, rest = pem.Decode(rest)
+			if block == nil {
+				break
+			}
+
+			ca, err := x509.ParseCertificate(block.Bytes)
+			if err != nil || seen[string(ca.Raw)] {
+				continue
+			}
+
+			seen[string(ca.Raw)] = true
+
+			host := "unknown host"
+			if len(ca.Subject.OrganizationalUnit) > 0 {
+				host = "host " + ca.Subject.OrganizationalUnit[0]
+			}
+
+			fingerprint := sha256.Sum256(ca.Raw)
+			out = append(out, fmt.Sprintf("%s, created %s, SHA-256 %x",
+				host, ca.NotBefore.UTC().Format("2006-01-02"), fingerprint[:4]))
+		}
+	}
+
+	return out
 }
 
 // stripCALabel removes AfterTouch-labelled blocks from bundle so that

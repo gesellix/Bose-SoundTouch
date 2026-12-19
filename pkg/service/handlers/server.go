@@ -213,7 +213,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 	health.RegisterDefaultAccountNonBoseDevicesCheck(s.healthRegistry, ds)
 	health.RegisterSpeakerCABundleCheck(s.healthRegistry, ds, func(deviceIP string) (string, string, bool) {
 		return s.sm.ProbeCABundles(deviceIP)
-	}, s.loadOwnCACert)
+	}, s.loadOwnCACert, s.knownCAs)
 	health.RegisterSpeakerClockCheck(s.healthRegistry, ds, func(ip string) (int64, int64, bool) {
 		cfg := client.DefaultConfig()
 		cfg.Host = ip
@@ -291,6 +291,11 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		health.CheckIDSpeakerCABundle,
 		health.FixIDInjectCACert,
 		s.injectCACertFix,
+	)
+	s.healthRegistry.RegisterFix(
+		health.CheckIDSpeakerCABundle,
+		health.FixIDRemoveOtherCAs,
+		s.removeOtherCAsFix,
 	)
 
 	// Without refresh: the result names speakers that need attention, and a

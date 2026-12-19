@@ -968,19 +968,18 @@ func TestTrustCACert(t *testing.T) {
 	}
 }
 
-// TestTrustCACert_StripsMultipleStaleEntriesSilently pins the
+// TestTrustCACert_CollapsesDuplicateEntries pins the
 // behaviour the user flagged for AfterTouch installs that pre-date
 // the strip-then-append logic: live bundles in the field can carry
 // two or more copies of our CA from older releases that appended
 // without cleanup. The new install must:
 //
-//   - strip every stale AfterTouch entry,
+//   - leave exactly one copy of our CA,
 //   - log how many duplicates were cleaned up,
-//   - append exactly one fresh entry,
 //   - upload to the tmp path,
 //   - verify and rename — i.e. the cleanup itself must not break the
 //     validation or trigger the rollback path.
-func TestTrustCACert_StripsMultipleStaleEntriesSilently(t *testing.T) {
+func TestTrustCACert_CollapsesDuplicateEntries(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "trust-ca-multi-")
 	if err != nil {
 		t.Fatalf("Failed to create temp dir: %v", err)
@@ -1000,14 +999,17 @@ func TestTrustCACert_StripsMultipleStaleEntriesSilently(t *testing.T) {
 	)
 
 	// Pre-existing bundle: one legitimate upstream cert plus two
-	// stale AfterTouch entries from old installs. Generated inline
-	// to stay self-contained.
+	// copies of our CA from old installs.
 	upstream := generatePEMCertificate(t, "upstream-root")
-	stale1 := generatePEMCertificate(t, "aftertouch-stale-1")
-	stale2 := generatePEMCertificate(t, "aftertouch-stale-2")
+
+	ownCA, err := os.ReadFile(cm.GetCACertPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	preexisting := string(upstream) +
-		CALabel + "\n" + string(stale1) + CALabel + "\n" +
-		CALabel + "\n" + string(stale2) + CALabel + "\n"
+		CALabel + "\n" + string(ownCA) + CALabel + "\n" +
+		CALabel + "\n" + string(ownCA) + CALabel + "\n"
 
 	runCalls := []string{}
 
@@ -1040,7 +1042,7 @@ func TestTrustCACert_StripsMultipleStaleEntriesSilently(t *testing.T) {
 		t.Fatalf("TrustCACert failed: %v", err)
 	}
 
-	if !strings.Contains(logs, "Cleaned up 2 duplicate AfterTouch CA entries") {
+	if !strings.Contains(logs, "Removed 1 duplicate or obsolete AfterTouch CA") {
 		t.Errorf("logs do not mention duplicate cleanup; got:\n%s", logs)
 	}
 

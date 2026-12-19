@@ -54,6 +54,14 @@ Speakers that don't have the AfterTouch CA aren't touched.
 
 If a speaker can't be reached, AfterTouch stops after the first step, and everything keeps working with the current CA. Switch the speaker on and continue on the Health tab, or continue without it there. A skipped speaker rejects HTTPS connections to AfterTouch until it has the new CA. For 30 days, AfterTouch tries every hour to install it. Restart the speaker afterwards.
 
+### More than one AfterTouch
+
+A speaker can trust the CAs of several AfterTouch instances. Installing, replacing or reverting the CA in one instance keeps the CAs of the others. AfterTouch only removes CAs that have expired, and those it used itself before. (Versions up to v0.143.0 remove all other AfterTouch CAs when they install their own.)
+
+The Health tab lists CAs of other instances on a speaker, with their creation date and, for CAs created by newer versions, the host name of that AfterTouch. If they are left over from an earlier installation, remove them there.
+
+### Other clients
+
 Other clients that trust the CA, such as a browser or a separately running `soundtouch-player` with its own CA file, need the new `ca.crt` too.
 
 ---
