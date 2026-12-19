@@ -53,7 +53,7 @@ Both certificates use RSA keys with 2048 bits. Security scanners recommend at le
 
 On a fresh install, AfterTouch doesn't respond until the CA's key is generated. The start script on the speaker waits for about 2 minutes, so with 3072 bits an unlucky installation could fail.
 
-2048 bits are still considered secure: NIST accepts them until the end of 2030. We keep the scanner's findings open as a reminder to look at this again before then. You can measure other devices with [`scripts/rsa-keygen-bench`](https://github.com/gesellix/Bose-SoundTouch/blob/main/scripts/rsa-keygen-bench/README.md).
+2048 bits are still considered secure. [NIST](https://csrc.nist.gov/pubs/ir/8547/final) deprecates RSA after 2030 and disallows it after 2035, whatever the key size, because of quantum computers. So 3072 bits wouldn't last longer. We keep the scanner's findings open as a reminder to look at this again before the end of 2030. You can measure other devices with [`scripts/rsa-keygen-bench`](https://github.com/gesellix/Bose-SoundTouch/blob/main/scripts/rsa-keygen-bench/README.md).
 
 ### Replacing the Root CA
 
