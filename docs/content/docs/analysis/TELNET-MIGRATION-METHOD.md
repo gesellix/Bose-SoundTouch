@@ -541,6 +541,9 @@ that `checkIsMigrated` writes individually:
 - `TelnetMigrated` — `getpdo CurrentSystemConfiguration` reports the
   service hostname.
 
+`InterceptedBy` is set when the hook or `/etc/hosts` points to another server,
+for example a second AfterTouch. That doesn't count as migrated.
+
 `IsMigrated` is the OR. Plus `IsPaired` from the live
 `:8090/info.margeAccountUUID` value.
 

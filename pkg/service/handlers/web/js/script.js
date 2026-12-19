@@ -2386,8 +2386,9 @@ async function showSummary(deviceId) {
         const otherTarget = isMigratedToOtherTarget(summary);
         migrationStatus.innerText = summary.is_migrated ? "✅ Migrated to AfterTouch"
             : otherTarget ? "⚠️ Migrated (URL mismatch)"
+            : summary.intercepted_by ? `⚠️ Migrated to another server (${summary.intercepted_by})`
             : "❌ Not Migrated";
-        migrationStatus.style.color = summary.is_migrated ? "green" : otherTarget ? "orange" : "red";
+        migrationStatus.style.color = summary.is_migrated ? "green" : otherTarget || summary.intercepted_by ? "orange" : "red";
         migrationStatus.style.fontWeight = "bold";
 
         // Trust CA Now button now lives inside the state card's CA / TLS
@@ -4430,12 +4431,14 @@ function urlConfigVerdict(summary) {
 
     // URLs are genuinely pointing at Bose cloud (or the config is unreadable).
     if (dns) return {icon: "✅", text: "Original (Bose cloud)", note: "— intercepted via DNS, device reaches AfterTouch"};
+    if (summary.intercepted_by) return {icon: "⚠️", text: "Original (Bose cloud)", note: `— intercepted by ${summary.intercepted_by}, not by this AfterTouch`};
     return {icon: "❌", text: "Original (Bose cloud)", note: "— not intercepted, device will reach the real Bose cloud"};
 }
 
 function dnsInterceptionVerdict(summary) {
     const hosts = !!summary.hosts_migrated;
     const resolv = !!summary.resolv_migrated;
+    if (!hosts && !resolv && summary.intercepted_by) return {icon: "⚠️", text: `Points to ${summary.intercepted_by}`, note: "(not this AfterTouch)"};
     if (!hosts && !resolv) return {icon: "—", text: "None", note: ""};
     if (resolv) return {icon: "✅", text: "/etc/resolv.conf hook active", note: hosts ? "(also: /etc/hosts entries)" : ""};
     return {icon: "⚠️", text: "/etc/hosts redirects", note: "(deprecated method)"};

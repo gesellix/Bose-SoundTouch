@@ -3,7 +3,6 @@ package setup
 import (
 	"encoding/xml"
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -132,74 +131,17 @@ func probeDeviceTagFor(summary *MigrationSummary) string {
 // checkIsMigratedFromProbe is the probe-driven equivalent of
 // checkIsMigrated. Unlike the legacy path it makes no fresh SSH dials —
 // every file it inspects came from the single batched probe.
-//
-// Behavioural note: the legacy isResolvConfMigrated has a third fallback
-// that DNS-resolves the target host via SSH (`getent` on the device) so
-// it can match the *resolved* IP against resolv.conf. The probe path
-// skips that — it would force a second SSH dial just for the corner
-// case where the device's resolv.conf has the resolved IP but neither
-// the marker comment nor the target hostname. In practice the hook file
-// or marker comment is always present, so this is acceptable.
 func (m *Manager) checkIsMigratedFromProbe(summary *MigrationSummary, probe *speakerProbe) {
 	summary.TelnetMigrated = m.isTelnetMigrated(summary)
 	summary.TelnetRevertAvailable = telnetRevertAvailable(summary.TelnetVerifiedConfig)
 
 	if probe.SSHOK {
 		summary.XMLMigrated = m.isXMLMigrated(summary)
-		summary.HostsMigrated = isHostsMigratedFromProbe(probe, summary)
-		summary.ResolvMigrated = m.isResolvConfMigratedFromProbe(probe, summary)
+		m.checkInterception(summary, probe.Files["/etc/hosts"], probe.Exists["/mnt/nv/aftertouch.resolv.conf"])
 	}
 
 	summary.IsMigrated = summary.TelnetMigrated ||
 		summary.XMLMigrated ||
 		summary.HostsMigrated ||
 		summary.ResolvMigrated
-}
-
-func isHostsMigratedFromProbe(probe *speakerProbe, summary *MigrationSummary) bool {
-	hostsContent, ok := probe.Files["/etc/hosts"]
-	if !ok {
-		return false
-	}
-
-	boseDomains := []string{
-		"streaming.bose.com",
-		"updates.bose.com",
-		"stats.bose.com",
-		"bmx.bose.com",
-	}
-
-	for _, domain := range boseDomains {
-		if strings.Contains(hostsContent, domain) && summary.CACertTrusted {
-			return true
-		}
-	}
-
-	return false
-}
-
-func (m *Manager) isResolvConfMigratedFromProbe(probe *speakerProbe, summary *MigrationSummary) bool {
-	if probe.Exists["/mnt/nv/aftertouch.resolv.conf"] {
-		return summary.CACertTrusted
-	}
-
-	if summary.CurrentResolvConf == "" {
-		return false
-	}
-
-	if strings.Contains(summary.CurrentResolvConf, "# Priority nameserver for Bose service redirection") && summary.CACertTrusted {
-		return true
-	}
-
-	parsedTarget, err := url.Parse(m.ServerURL)
-	if err != nil {
-		return false
-	}
-
-	targetHost := parsedTarget.Hostname()
-	if strings.Contains(summary.CurrentResolvConf, targetHost) && summary.CACertTrusted {
-		return true
-	}
-
-	return false
 }
