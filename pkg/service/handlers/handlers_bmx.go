@@ -22,12 +22,8 @@ import (
 func (s *Server) HandleBMXRegistry(w http.ResponseWriter, _ *http.Request) {
 	baseURL := s.serverURL
 
-	s.mu.RLock()
-	dnsEnabled := s.dnsEnabled
-	s.mu.RUnlock()
-
 	bmxServer := baseURL
-	if dnsEnabled {
+	if s.DNSHijackEnabled() {
 		bmxServer = "https://content.api.bose.io"
 	}
 
@@ -84,12 +80,8 @@ func extractBMXService(bmxJSON []byte, name string) (json.RawMessage, error) {
 func (s *Server) applyBMXTemplate(content string) string {
 	baseURL := s.serverURL
 
-	s.mu.RLock()
-	dnsEnabled := s.dnsEnabled
-	s.mu.RUnlock()
-
 	bmxServer := baseURL
-	if dnsEnabled {
+	if s.DNSHijackEnabled() {
 		bmxServer = "https://content.api.bose.io"
 	}
 

@@ -2,6 +2,7 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -13,6 +14,9 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/netcompat"
 	"github.com/miekg/dns"
 )
+
+// shutdownTimeout limits how long Shutdown waits for running queries.
+const shutdownTimeout = 2 * time.Second
 
 // DNSDiscovery handles DNS queries and records discovered hosts.
 type DNSDiscovery struct {
@@ -494,67 +498,88 @@ func (d *DNSDiscovery) SetDiscovered(discovered map[string]*DiscoveredHost) {
 	d.discovered = discovered
 }
 
-// Start DNS server starts both UDP and TCP listeners
-func (d *DNSDiscovery) Start(addr string) error {
+// Listen binds addr for UDP and TCP. Speakers use UDP, so without TCP the
+// server still works, and only a failure to bind UDP is an error.
+func (d *DNSDiscovery) Listen(addr string) error {
+	conn, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return fmt.Errorf("UDP server failed: %w", err)
+	}
+
 	mux := dns.NewServeMux()
 	mux.HandleFunc(".", d.ServeDNS)
 
+	udpServer := &dns.Server{Addr: addr, Net: "udp", PacketConn: conn, Handler: mux}
+
+	var tcpServer *dns.Server
+
+	// netcompat.Listen rather than the library's own ListenAndServe: on a
+	// Linux kernel without accept4() the standard listener binds and then
+	// fails on the first query. Everywhere else this is plain net.Listen.
+	if ln, err := netcompat.Listen("tcp", addr); err != nil {
+		log.Printf("[DNS] Only UDP is available, TCP server failed: %v", err)
+	} else {
+		tcpServer = &dns.Server{Addr: addr, Net: "tcp", Listener: ln, Handler: mux}
+	}
+
 	d.mu.Lock()
 	d.bindAddr = addr
-	d.udpServer = &dns.Server{
-		Addr:    addr,
-		Net:     "udp",
-		Handler: mux,
-	}
-
-	// Addr and Net are left set for symmetry with the UDP server, but the TCP
-	// side is activated from a listener created below (see netcompat.Listen),
-	// so ActivateAndServe uses that listener and ignores both fields.
-	d.tcpServer = &dns.Server{
-		Addr:    addr,
-		Net:     "tcp",
-		Handler: mux,
-	}
-
-	// Capture server references before releasing mutex to avoid race condition
-	udpServer := d.udpServer
-	tcpServer := d.tcpServer
+	d.udpServer = udpServer
+	d.tcpServer = tcpServer
 	d.mu.Unlock()
 
-	errChan := make(chan error, 2)
+	log.Printf("[DNS] Discovery servers listening on %s (upstream: %s, intercept IP: %s)", sanitizeLog(addr), sanitizeLog(fmt.Sprint(d.upstreamDNS)), sanitizeLog(d.serviceIP))
 
-	go func() {
-		log.Printf("[DNS] UDP Discovery server starting on %s", sanitizeLog(addr))
+	return nil
+}
 
-		if err := udpServer.ListenAndServe(); err != nil {
-			errChan <- fmt.Errorf("UDP server failed: %w", err)
-		}
-	}()
+// Serve answers queries after Listen. It returns nil after Shutdown, and an
+// error when the UDP server stops for any other reason.
+func (d *DNSDiscovery) Serve() error {
+	d.mu.RLock()
+	udpServer, tcpServer := d.udpServer, d.tcpServer
+	d.mu.RUnlock()
 
-	go func() {
-		log.Printf("[DNS] TCP Discovery server starting on %s", sanitizeLog(addr))
+	if udpServer == nil {
+		return nil // shut down before it began
+	}
 
-		// netcompat.Listen rather than the library's own ListenAndServe: on a
-		// Linux kernel without accept4() the standard listener binds and then
-		// fails on the first query. Everywhere else this is plain net.Listen.
-		ln, err := netcompat.Listen("tcp", addr)
-		if err != nil {
-			errChan <- fmt.Errorf("TCP server failed: %w", err)
+	if tcpServer != nil {
+		go func() {
+			if err := tcpServer.ActivateAndServe(); err != nil && d.isCurrent(udpServer) {
+				log.Printf("[DNS] TCP server failed: %v", err)
+			}
+		}()
+	}
 
-			return
-		}
+	err := udpServer.ActivateAndServe()
 
-		tcpServer.Listener = ln
+	if !d.isCurrent(udpServer) {
+		return nil
+	}
 
-		if err := tcpServer.ActivateAndServe(); err != nil {
-			errChan <- fmt.Errorf("TCP server failed: %w", err)
-		}
-	}()
+	if err == nil {
+		err = errors.New("stopped unexpectedly")
+	}
 
-	log.Printf("[DNS] Discovery servers starting on %s (upstream: %s, intercept IP: %s)", sanitizeLog(addr), sanitizeLog(fmt.Sprint(d.upstreamDNS)), sanitizeLog(d.serviceIP))
+	return fmt.Errorf("UDP server failed: %w", err)
+}
 
-	// Wait for first error
-	return <-errChan
+// isCurrent reports whether udpServer is still in use, that is, not shut down.
+func (d *DNSDiscovery) isCurrent(udpServer *dns.Server) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	return d.udpServer == udpServer
+}
+
+// Start is Listen and Serve in one.
+func (d *DNSDiscovery) Start(addr string) error {
+	if err := d.Listen(addr); err != nil {
+		return err
+	}
+
+	return d.Serve()
 }
 
 // IsRunning returns true if the DNS server is active and bound to the specified address.
@@ -562,33 +587,48 @@ func (d *DNSDiscovery) IsRunning(addr string) bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
-	if d.udpServer == nil || d.tcpServer == nil {
-		return false
-	}
-
-	// We check if the address matches what we expect
-	return d.udpServer.Addr == addr && d.tcpServer.Addr == addr
+	return d.udpServer != nil && d.udpServer.Addr == addr
 }
 
 // Shutdown stops the DNS server listeners
 func (d *DNSDiscovery) Shutdown() error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	udpServer, tcpServer := d.udpServer, d.tcpServer
+	d.udpServer, d.tcpServer = nil, nil
+	d.mu.Unlock()
 
-	if d.udpServer != nil {
-		if err := d.udpServer.Shutdown(); err != nil {
-			log.Printf("[DNS] Error shutting down UDP server: %v", err)
+	// Without the lock: a running query needs it to finish.
+	stopped := make(chan struct{})
+
+	go func() {
+		defer close(stopped)
+
+		// The library refuses to stop a server that hasn't begun to serve, so
+		// the sockets are also closed here. Otherwise the port would stay in use.
+		if udpServer != nil {
+			_ = udpServer.Shutdown()
+			_ = udpServer.PacketConn.Close()
 		}
 
-		d.udpServer = nil
-	}
+		if tcpServer != nil {
+			_ = tcpServer.Shutdown()
+			_ = tcpServer.Listener.Close()
+		}
+	}()
 
-	if d.tcpServer != nil {
-		if err := d.tcpServer.Shutdown(); err != nil {
-			log.Printf("[DNS] Error shutting down TCP server: %v", err)
+	select {
+	case <-stopped:
+	case <-time.After(shutdownTimeout):
+		log.Printf("[DNS] Queries are still running after %v, not waiting any longer", shutdownTimeout)
+
+		// Free the ports in any case.
+		if udpServer != nil {
+			_ = udpServer.PacketConn.Close()
 		}
 
-		d.tcpServer = nil
+		if tcpServer != nil {
+			_ = tcpServer.Listener.Close()
+		}
 	}
 
 	return nil

@@ -369,6 +369,7 @@ func (s *Server) HandleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		"update_check_enabled":          updateCheckEnabled,
 		"dns_enabled":                   dnsEnabled,
 		"dns_running":                   dnsRunning,
+		"dns_error":                     s.dnsStartError(),
 		"dns_actual_bind":               actualBind,
 		"dns_upstream":                  strings.Join(dnsUpstream, ","),
 		"dns_bind_addr":                 dnsBindAddr,
@@ -750,7 +751,7 @@ func (s *Server) HandleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		s.notifyPlayerEnabledChanged(newPlayerEnabled)
 	}
 
-	s.SetDNSSettings(dnsEnabled, dnsUpstreamStr, dnsBindAddr)
+	s.SetDNSSettings(dnsEnabled, dnsUpstreamStr, dnsBindAddr) //nolint:contextcheck // the DNS server outlives this request
 
 	if reinitSpotify {
 		s.ReinitSpotifyService()

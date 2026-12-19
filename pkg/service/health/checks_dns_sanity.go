@@ -36,11 +36,21 @@ type ExpectedIPFunc func() string
 //  2. DNS server is bound but answers point at the wrong IP
 //     (e.g. operator changed the LAN IP without restarting).
 //  3. A subset of intercepted hostnames silently fail to resolve.
-func RegisterDNSSanityCheck(r *Registry, statusFn DNSStatusFunc, expectedIPFn ExpectedIPFunc) {
+func RegisterDNSSanityCheck(r *Registry, statusFn DNSStatusFunc, startErrorFn func() string, expectedIPFn ExpectedIPFunc) {
 	r.Register(Check{
 		ID:    CheckIDDNSSanity,
 		Title: "DNS interception resolves Bose hostnames to this service",
 		Run: func() []Finding {
+			// Enabled, but not running: speakers that use it can't resolve
+			// any name, not even that of a time server.
+			if reason := startErrorFn(); reason != "" {
+				return []Finding{{
+					Severity: SeverityError,
+					Message:  "DNS is enabled, but the DNS server isn't running: " + reason,
+					Details:  "Speakers that use this service as their DNS server can't resolve any name until it runs. It is retried automatically.",
+				}}
+			}
+
 			return runDNSSanityCheck(statusFn, expectedIPFn)
 		},
 	})

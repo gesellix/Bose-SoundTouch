@@ -601,7 +601,7 @@ func main() {
 			server.SetPlayerEnabled(config.playerEnabled)
 			server.SetEnvControlledSettings(envControlled)
 			server.SetUpdateCheckSettings(config.updateCheckInterval, config.updateCheckEnabled)
-			server.SetDNSSettings(persisted.DNSEnabled, strings.Join(persisted.DNSUpstream, ","), persisted.DNSBindAddr)
+			server.SetDNSSettings(config.dnsEnabled, config.dnsUpstream, config.dnsBind)
 			server.SetInternalPaths(persisted.InternalPaths)
 			server.SetSpotifyConfig(config.spotifyClientID, config.spotifyClientSecret, config.spotifyRedirectURI)
 			server.SetAmazonConfig(config.amazonClientID, config.amazonClientSecret, config.amazonRedirectURI)

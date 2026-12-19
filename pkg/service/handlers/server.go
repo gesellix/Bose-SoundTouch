@@ -66,6 +66,10 @@ type Server struct {
 	dnsEnabled               bool
 	dnsUpstream              []string
 	dnsBindAddr              string
+	dnsConfig                dnsConfig          // what the DNS server was started with
+	dnsError                 string             // why it isn't running, although enabled
+	dnsCancel                context.CancelFunc // stops it, including retries
+	dnsRetryInterval         time.Duration
 	internalPaths            []string
 	shortcuts                map[string]int
 	recorder                 *proxy.Recorder
@@ -204,13 +208,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		ListenPorts:   s.listenPorts,
 		ExpectedHosts: s.ExpectedHosts,
 		DNSEnabled:    s.DNSHijackEnabled,
-		DNSClientIPs: func() map[string]time.Time {
-			if s.dnsDiscovery == nil {
-				return map[string]time.Time{}
-			}
-
-			return s.dnsDiscovery.InterceptClientIPs()
-		},
+		DNSClientIPs:  s.dnsClientIPs,
 	})
 	health.RegisterPresetsCountCheck(s.healthRegistry, ds)
 	health.RegisterPresetsConsistencyCheck(s.healthRegistry, ds)
@@ -301,6 +299,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 	health.RegisterDNSSanityCheck(
 		s.healthRegistry,
 		s.GetDNSRunning,
+		s.dnsStartError,
 		func() string {
 			serverURL, _ := s.GetSettings()
 
@@ -316,13 +315,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		s.healthRegistry,
 		s.ds,
 		s.GetDNSRunning,
-		func() map[string]time.Time {
-			if s.dnsDiscovery == nil {
-				return map[string]time.Time{}
-			}
-
-			return s.dnsDiscovery.InterceptClientIPs()
-		},
+		s.dnsClientIPs,
 	)
 
 	health.RegisterDNSBypassRiskCheck(
@@ -339,13 +332,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 
 			return ip
 		},
-		func() map[string]time.Time {
-			if s.dnsDiscovery == nil {
-				return map[string]time.Time{}
-			}
-
-			return s.dnsDiscovery.InterceptClientIPs()
-		},
+		s.dnsClientIPs,
 		s.readSpeakerDNSResolution,
 	)
 
@@ -783,67 +770,6 @@ func getSystemDNS() []string {
 	return nil
 }
 
-// areUpstreamsEqual compares two slices of DNS server addresses.
-func areUpstreamsEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-
-	return true
-}
-
-// SetDNSSettings sets the DNS discovery settings for the server.
-func (s *Server) SetDNSSettings(enabled bool, upstream, bind string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	oldBind := s.dnsBindAddr
-	oldUpstream := s.dnsUpstream
-
-	s.dnsEnabled = enabled
-	s.dnsBindAddr = bind
-
-	upstreamList := parseUpstreamDNS(upstream)
-
-	// Try to get system DNS if none provided
-	if enabled && len(upstreamList) == 0 {
-		upstreamList = getSystemDNS()
-		if len(upstreamList) > 0 {
-			log.Printf("[DNS] Using system DNS servers from /etc/resolv.conf: %v", upstreamList)
-		}
-	}
-
-	s.dnsUpstream = upstreamList
-	upstreamChanged := !areUpstreamsEqual(upstreamList, oldUpstream)
-
-	if s.dnsDiscovery != nil {
-		if !enabled || bind != oldBind || upstreamChanged {
-			log.Printf("[DNS] Settings changed, stopping DNS discovery server")
-
-			_ = s.dnsDiscovery.Shutdown()
-			s.dnsDiscovery = nil
-		}
-	}
-
-	if enabled && len(upstreamList) == 0 {
-		log.Printf("[DNS] Cannot start DNS discovery server: upstream DNS is empty and no system DNS found")
-
-		s.dnsEnabled = false
-
-		return
-	}
-
-	if enabled && s.dnsDiscovery == nil {
-		s.startDNSDiscovery(bind, upstreamList)
-	}
-}
-
 // ResolveServerURLIPForPreflight is an exported wrapper around resolveServerURLIP
 // so callers outside the package (e.g. the service startup pre-flight) can
 // reuse the same resolution path the DNS server uses.
@@ -901,38 +827,6 @@ func (s *Server) resolveServerURLIP(serverURL string) (string, error) {
 	return "", fmt.Errorf("hostname %q did not resolve to an IP — "+
 		"set the server URL to an IP, or to a hostname this host can resolve",
 		hostname)
-}
-
-func (s *Server) startDNSDiscovery(bind string, upstreamList []string) {
-	log.Printf("[DNS] Starting DNS discovery server on %s", sanitizeLog(bind))
-
-	serviceIP, err := s.resolveServerURLIP(s.serverURL)
-	if err != nil {
-		log.Printf("[DNS] Cannot start DNS discovery server: %s", sanitizeErr(err))
-
-		s.dnsEnabled = false
-
-		return
-	}
-
-	s.dnsDiscovery = discovery.NewDNSDiscovery(upstreamList, serviceIP, s.serverURL)
-	go func(d *discovery.DNSDiscovery, addr string) {
-		if err := d.Start(addr); err != nil {
-			log.Printf("Warning: DNS discovery server error: %v", err)
-		}
-	}(s.dnsDiscovery, bind)
-}
-
-// GetDNSRunning returns whether DNS discovery is active and its bind address.
-func (s *Server) GetDNSRunning() (bool, string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if s.dnsDiscovery == nil {
-		return false, ""
-	}
-
-	return s.dnsDiscovery.IsRunning(s.dnsBindAddr), s.dnsBindAddr
 }
 
 // SetDNSDiscoveries sets the initial DNS discoveries for the server.
@@ -1567,7 +1461,7 @@ func (s *Server) DNSHijackEnabled() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	return s.dnsEnabled
+	return s.dnsDiscovery != nil
 }
 
 // IsSpotifyConfigured returns whether Spotify integration is configured.

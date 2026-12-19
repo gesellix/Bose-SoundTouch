@@ -220,3 +220,29 @@ func startStubDNSServer(t *testing.T, answerForHost func(string) string) string 
 
 	return pc.LocalAddr().String()
 }
+
+func TestDNSSanity_EnabledButNotRunning(t *testing.T) {
+	r := NewRegistry()
+	reason := "no network"
+	RegisterDNSSanityCheck(r, func() (bool, string) { return false, ":53" }, func() string { return reason }, func() string { return "" })
+
+	run := func() []Finding {
+		for _, c := range r.checks {
+			if c.ID == CheckIDDNSSanity {
+				return c.Run()
+			}
+		}
+
+		return nil
+	}
+
+	if got := run(); len(got) != 1 || got[0].Severity != SeverityError || !strings.Contains(got[0].Message, reason) {
+		t.Errorf("want one error with the reason, got %+v", got)
+	}
+
+	reason = ""
+
+	if got := run(); len(got) != 1 || got[0].Severity != SeverityInfo {
+		t.Errorf("want one info while DNS is off, got %+v", got)
+	}
+}
