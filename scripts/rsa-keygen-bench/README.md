@@ -34,3 +34,6 @@ median and look at the maximum. A fresh install generates two keys: the CA key,
 which delays the HTTP server, and the server key, which is generated in the
 background and only delays HTTPS. After that, a new server key is needed about
 once a year.
+
+Results from a SoundTouch 20, and why the service uses 2048 bits, are in the
+[HTTPS guide](../../docs/content/docs/guides/HTTPS-SETUP.md#key-size).

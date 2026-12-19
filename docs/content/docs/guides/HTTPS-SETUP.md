@@ -41,6 +41,20 @@ The Health tab shows the details for both.
 
 If you replaced `server.crt` and `server.key` with your own certificate, AfterTouch doesn't renew it, but still shows the notice. If a reverse proxy reads these files, reload the proxy after a renewal.
 
+### Key size
+
+Both certificates use RSA keys with 2048 bits. Security scanners recommend at least 3072 bits, but that takes too long on a speaker that runs AfterTouch itself. Measured on a SoundTouch 20, with 10 keys per size:
+
+| | 2048 bits | 3072 bits |
+|---|---|---|
+| Generate a key, median | 10 s | 44 s |
+| Generate a key, slowest | 28 s | 1 min 46 s |
+| Sign, once per TLS handshake | 0.2 s | 0.5 s |
+
+On a fresh install, AfterTouch doesn't respond until the CA's key is generated. The start script on the speaker waits for about 2 minutes, so with 3072 bits an unlucky installation could fail.
+
+2048 bits are still considered secure: NIST accepts them until the end of 2030. We keep the scanner's findings open as a reminder to look at this again before then. You can measure other devices with [`scripts/rsa-keygen-bench`](https://github.com/gesellix/Bose-SoundTouch/blob/main/scripts/rsa-keygen-bench/README.md).
+
 ### Replacing the Root CA
 
 Use **Settings → Replace CA on AfterTouch and all speakers**, or the button on the Health tab when the CA is about to expire. Switch all speakers on first, and make sure SSH is enabled on them. AfterTouch then:
