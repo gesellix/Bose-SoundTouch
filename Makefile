@@ -1,4 +1,4 @@
-.PHONY: all build build-cli test test-arm test-coverage test-browser test-frontend test-http-client test-http-client-rotate check fmt vet lint clean dev help screenshots build-stockholm-image prepare-stockholm update-static-deps dev-docs dev-docs-tidy hugo
+.PHONY: all build build-rsa-keygen-bench build-cli test test-arm test-coverage test-browser test-frontend test-http-client test-http-client-rotate check fmt vet lint clean dev help screenshots build-stockholm-image prepare-stockholm update-static-deps dev-docs dev-docs-tidy hugo
 
 # Load .env if present (simple KEY=VALUE format, no shell quoting)
 -include .env
@@ -113,6 +113,12 @@ build-linux-armv5:
 	GOOS=linux GOARCH=arm GOARM=5 CGO_ENABLED=0 $(GOBUILD) $(BUILDFLAGS) -o $(BUILD_DIR)/$(SERVICE_NAME)-linux-armv5 $(SERVICE_PATH)
 	GOOS=linux GOARCH=arm GOARM=5 CGO_ENABLED=0 $(GOBUILD) $(BUILDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-armv5 $(BINARY_PATH)
 	GOOS=linux GOARCH=arm GOARM=5 CGO_ENABLED=0 $(GOBUILD) $(BUILDFLAGS) -o $(BUILD_DIR)/$(BACKUP_NAME)-linux-armv5 $(BACKUP_PATH)
+
+# Measures RSA key generation on slow hardware, see scripts/rsa-keygen-bench.
+build-rsa-keygen-bench:
+	@mkdir -p $(BUILD_DIR)
+	GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 $(GOBUILD) $(BUILDFLAGS) -o $(BUILD_DIR)/rsa-keygen-bench-linux-armv7 ./scripts/rsa-keygen-bench
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GOBUILD) $(BUILDFLAGS) -o $(BUILD_DIR)/rsa-keygen-bench-linux-arm64 ./scripts/rsa-keygen-bench
 
 build-darwin:
 	@echo "Building for macOS..."
