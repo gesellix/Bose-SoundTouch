@@ -130,49 +130,6 @@
         },
         {
             "_links": {
-                "bmx_availability": {
-                    "href": "/availability"
-                },
-                "bmx_navigate": {
-                    "href": "/navigate"
-                },
-                "bmx_token": {
-                    "href": "{BMX_SERVER}/soundtouch-msp-token-proxy/RADIOPLAYER/token"
-                },
-                "self": {
-                    "href": "/"
-                }
-            },
-            "askAdapter": false,
-            "assets": {
-                "color": "#cc0033",
-                "description": "Radio for you, from your country. Radioplayer is a unique broadcaster owned service, with higher quality streams, full content (including all live sport), and thousands of catch-up programs and podcasts. Radioplayer is available in UK, Germany, Canada, Austria, Belgium, Denmark, Ireland, Italy, Norway, Spain and Switzerland.",
-                "icons": {
-                    "largeSvg": "https://donpvpd81xeci.cloudfront.net/icons/small.svg",
-                    "monochromePng": "https://donpvpd81xeci.cloudfront.net/icons/monochrome.png",
-                    "monochromeSvg": "https://donpvpd81xeci.cloudfront.net/icons/monochrome.svg",
-                    "smallSvg": "https://donpvpd81xeci.cloudfront.net/icons/small.svg"
-                },
-                "name": "Radioplayer"
-            },
-            "authenticationModel": {
-                "anonymousAccount": {
-                    "autoCreate": false,
-                    "enabled": true
-                }
-            },
-            "baseUrl": "https://boserp.radioapi.io",
-            "id": {
-                "name": "RADIOPLAYER",
-                "value": 35
-            },
-            "streamTypes": [
-                "liveRadio",
-                "onDemand"
-            ]
-        },
-        {
-            "_links": {
                 "bmx_navigate": {
                     "href": "/v1/navigate"
                 },
