@@ -64,7 +64,7 @@ The Health tab points out speakers with CAs of other instances, and can remove a
 
 ### Other clients
 
-Other clients that trust the CA, such as a browser or a separately running `soundtouch-player` with its own CA file, need the new `ca.crt` too.
+Other clients that trust the CA, such as a browser or a separately running `soundtouch-player` with its own CA file (`SERVICE_CA`), need the new `ca.crt` too. Restart `soundtouch-player` afterwards.
 
 ---
 
@@ -178,7 +178,13 @@ server {
 
 ## Manual CA injection (advanced)
 
-If you need to inject the CA manually (e.g. without the web UI migration flow):
+Without the web UI, use the CLI. It checks the result, and restores the speaker's read-only filesystem:
+
+```bash
+soundtouch-cli --host <SPEAKER-IP> setup install-ca --service-url http://<server>:8000
+```
+
+Only if that isn't possible, append the CA by hand. AfterTouch doesn't recognize a CA that was added this way: it isn't listed, and replacing or reverting the CA doesn't remove it. The root filesystem stays writable until the speaker restarts.
 
 ```bash
 # The speakers run OpenSSH 6.6: -O because they have no sftp-server
