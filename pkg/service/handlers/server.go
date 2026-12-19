@@ -194,7 +194,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		s.actualHTTPSPort,
 		s.loadOwnCACert,
 	)
-	health.RegisterCACertExpiryCheck(s.healthRegistry, s.loadOwnCACert, s.ownCACertPath, s.caRotationPending)
+	health.RegisterCACertExpiryCheck(s.healthRegistry, s.loadOwnCACert, s.caRotationPending)
 	health.RegisterTestPlaybackCheck(s.healthRegistry, ds, func() string {
 		serverURL, _ := s.GetSettings()
 		return serverURL
@@ -529,8 +529,6 @@ func (s *Server) persistedTLSExtraHosts() []string {
 
 // ownCACertPath returns the on-disk path of AfterTouch's own CA
 // cert (PEM). Empty string when the certmanager isn't wired in.
-// Used by the Health-tab CA-expiry check to render an accurate
-// remediation command pointing at the actual file.
 func (s *Server) ownCACertPath() string {
 	if s.sm == nil || s.sm.Crypto == nil {
 		return ""

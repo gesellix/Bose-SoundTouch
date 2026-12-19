@@ -3,7 +3,6 @@ package health
 import (
 	"crypto/x509"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -33,11 +32,6 @@ const (
 	caExpiryRecentlyValidated = 365 * 24 * time.Hour
 )
 
-// CACertPathFunc returns the on-disk path of AfterTouch's own
-// CA cert. Optional; when nil the manual command falls back to a
-// neutral hint.
-type CACertPathFunc func() string
-
 // RegisterCACertExpiryCheck registers a check that reads
 // AfterTouch's own CA cert (via caCertFn) and emits a finding
 // when its NotAfter is in the past or in the warn/info windows.
@@ -48,16 +42,12 @@ type CACertPathFunc func() string
 // it ever issued. Operators should regenerate before that
 // happens — and re-pair speakers, since their stored trust
 // anchor will no longer cover newly-issued leaves.
-//
-// caCertPathFn is used purely to render a remediation command
-// pointing at the actual on-disk path. Pass nil to skip the
-// path mention.
-func RegisterCACertExpiryCheck(r *Registry, caCertFn func() *x509.Certificate, caCertPathFn CACertPathFunc, rotationPendingFn func() bool) {
+func RegisterCACertExpiryCheck(r *Registry, caCertFn func() *x509.Certificate, rotationPendingFn func() bool) {
 	r.Register(Check{
 		ID:    CheckIDCACertExpiry,
-		Title: "AfterTouch CA cert is not near expiry",
+		Title: "AfterTouch CA certificate validity",
 		Run: func() []Finding {
-			findings := runCACertExpiryCheck(caCertFn, caCertPathFn, time.Now())
+			findings := runCACertExpiryCheck(caCertFn, time.Now())
 			if rotationPendingFn != nil && rotationPendingFn() {
 				findings = append(findings, rotationPendingFinding())
 			}
@@ -79,7 +69,7 @@ func rotationPendingFinding() Finding {
 	}
 }
 
-func runCACertExpiryCheck(caCertFn func() *x509.Certificate, caCertPathFn CACertPathFunc, now time.Time) []Finding {
+func runCACertExpiryCheck(caCertFn func() *x509.Certificate, now time.Time) []Finding {
 	if caCertFn == nil {
 		return nil
 	}
@@ -108,19 +98,19 @@ func runCACertExpiryCheck(caCertFn func() *x509.Certificate, caCertPathFn CACert
 		return []Finding{caExpiryFinding(SeverityError,
 			fmt.Sprintf("AfterTouch CA cert expired %d day(s) ago (on %s).", daysRounded(-remaining), expiresAt),
 			"Speakers reject HTTPS connections to AfterTouch. Use the button to replace the CA here and on the speakers.",
-			cert, caCertPathFn,
+			cert,
 		)}
 	case remaining <= CAExpiryWarnThreshold:
 		return []Finding{caExpiryFinding(SeverityWarning,
 			fmt.Sprintf("AfterTouch CA cert expires in %d day(s) (on %s).", daysRounded(remaining), expiresAt),
 			"Use the button to replace the CA here and on the speakers, while they are switched on.",
-			cert, caCertPathFn,
+			cert,
 		)}
 	case remaining <= caExpiryInfoThreshold:
 		return []Finding{caExpiryFinding(SeverityInfo,
 			fmt.Sprintf("AfterTouch CA cert expires in %d day(s) (on %s).", daysRounded(remaining), expiresAt),
 			"No immediate action; surfaced here so the renewal isn't a surprise.",
-			cert, caCertPathFn,
+			cert,
 		)}
 	}
 
@@ -141,19 +131,13 @@ func daysRounded(d time.Duration) int {
 	return int((d + 12*time.Hour) / (24 * time.Hour))
 }
 
-func caExpiryFinding(severity Severity, message, details string, cert *x509.Certificate, caCertPathFn CACertPathFunc) Finding {
+func caExpiryFinding(severity Severity, message, details string, cert *x509.Certificate) Finding {
 	enrichedDetails := fmt.Sprintf("%s Subject: %s. Valid from: %s. Valid to: %s.",
 		details,
 		cert.Subject.String(),
 		cert.NotBefore.UTC().Format(time.RFC3339),
 		cert.NotAfter.UTC().Format(time.RFC3339),
 	)
-
-	commands := []ManualCommand{{
-		Label:   "Or by hand (destructive — requires re-installing the CA on every speaker afterwards):",
-		Command: caRegenCommand(caCertPathFn),
-		Hint:    "Adjust the path to match your deployment if it differs. The service's EnsureCA() reissues a fresh CA at startup when the file is missing.",
-	}}
 
 	return Finding{
 		Severity: severity,
@@ -164,24 +148,5 @@ func caExpiryFinding(severity Severity, message, details string, cert *x509.Cert
 			Label:   "Create a new CA and install it on all speakers",
 			Confirm: rotateCAConfirm,
 		}},
-		ManualCommands: commands,
 	}
-}
-
-func caRegenCommand(caCertPathFn CACertPathFunc) string {
-	if caCertPathFn == nil {
-		return "# stop soundtouch-service, remove the CA cert + key files, restart"
-	}
-
-	path := strings.TrimSpace(caCertPathFn())
-	if path == "" {
-		return "# stop soundtouch-service, remove the CA cert + key files, restart"
-	}
-
-	// Key path conventionally sits next to the cert with a `.key`
-	// extension or matching basename; surface the cert path
-	// explicitly and let the operator pick up the key by sight.
-	keyHint := strings.TrimSuffix(path, ".crt") + ".key"
-
-	return fmt.Sprintf("# stop the service, then:\nrm '%s' '%s'\n# restart soundtouch-service; EnsureCA reissues at boot.", path, keyHint)
 }
