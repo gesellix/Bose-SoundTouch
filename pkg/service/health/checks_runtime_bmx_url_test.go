@@ -44,7 +44,7 @@ func TestIsBoseCloudHost(t *testing.T) {
 		"bose.com",
 	}
 	for _, h := range cloud {
-		if !isBoseCloudHost(h) {
+		if !IsBoseCloudHost(h) {
 			t.Errorf("expected %q to be a Bose cloud host", h)
 		}
 	}
@@ -57,7 +57,7 @@ func TestIsBoseCloudHost(t *testing.T) {
 		"bose.io.evil.example.com",
 	}
 	for _, h := range local {
-		if isBoseCloudHost(h) {
+		if IsBoseCloudHost(h) {
 			t.Errorf("expected %q NOT to be a Bose cloud host", h)
 		}
 	}

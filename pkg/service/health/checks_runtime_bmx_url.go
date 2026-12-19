@@ -12,9 +12,8 @@ import (
 const CheckIDRuntimeBmxURLStale = "runtime_bmx_url_stale"
 
 // RegisterRuntimeBmxURLStaleCheck registers a check that reads each reachable
-// speaker's *runtime* bmxRegistryUrl (from its on-device
-// SoundTouchSdkPrivateCfg.xml via SSH, or `getpdo` over telnet) and flags
-// speakers still pointed at the shut-down Bose cloud.
+// speaker's *runtime* bmxRegistryUrl (`getpdo` over telnet, or its on-device
+// config files via SSH) and flags speakers still pointed at the shut-down Bose cloud.
 //
 // Radio source types (TUNEIN / RADIO_BROWSER / LOCAL_INTERNET_RADIO) are
 // delivered to the speaker through the BMX registry, so a speaker whose
@@ -96,7 +95,7 @@ func runRuntimeBmxURLStaleCheck(ds *datastore.DataStore, readBmxURL func(ip stri
 // directly (mirrors assessMargeURLForDeviceWithURL).
 func assessRuntimeBmxURL(account, deviceID, ipAddress, bmxURL string) []Finding {
 	host := hostFromURL(bmxURL)
-	if host == "" || !isBoseCloudHost(host) {
+	if host == "" || !IsBoseCloudHost(host) {
 		return nil
 	}
 
@@ -113,11 +112,11 @@ func assessRuntimeBmxURL(account, deviceID, ipAddress, bmxURL string) []Finding 
 	}}
 }
 
-// isBoseCloudHost reports whether host belongs to one of Bose's (shut-down)
+// IsBoseCloudHost reports whether host belongs to one of Bose's (shut-down)
 // cloud domains: content.api.bose.io, streaming.bose.com, events.api.bosecm.com,
 // worldwide.bose.com, and the like. A domain-suffix match keeps it robust
 // against the various sub-domains seen across firmware versions.
-func isBoseCloudHost(host string) bool {
+func IsBoseCloudHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if host == "" {
 		return false

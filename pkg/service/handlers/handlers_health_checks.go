@@ -84,6 +84,8 @@ func (s *Server) runHealthChecks() []health.CheckResult {
 		return name[deviceID], ip[deviceID]
 	})
 
+	addOtherAfterTouchHints(results, s.otherAfterTouch)
+
 	return results
 }
 
