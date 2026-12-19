@@ -2,28 +2,30 @@
   "shots": [
     {
       "name": "ui-settings",
-      "path": "/",
+      "path": "/admin",
       "click_selector": "button[onclick*=\"tab-settings\"]",
       "wait_selector": "#tab-settings.active",
       "settle_ms": 2000
     },
     {
       "name": "ui-devices",
-      "path": "/",
+      "path": "/admin",
       "click_selector": "button[onclick*=\"tab-devices\"]",
       "wait_selector": "#tab-devices.active",
       "settle_ms": 2500
     },
     {
       "name": "ui-sync",
-      "path": "/",
+      "path": "/admin",
       "click_selector": "button[onclick*=\"tab-sync\"]",
       "wait_selector": "#tab-sync.active",
+      "evaluate": "(function go() { if (!document.querySelector('#sync-device-list option[value=DEADBEEFCAFE]')) return void setTimeout(go, 100); prepareSync('DEADBEEFCAFE'); startSync(); })()",
+      "wait_after_eval": "#sync-results",
       "settle_ms": 1000
     },
     {
       "name": "ui-migration",
-      "path": "/",
+      "path": "/admin",
       "click_selector": "button[onclick*=\"tab-migration\"]",
       "wait_selector": "#tab-migration.active",
       "evaluate": "prepareMigration('DEADBEEFCAFE')",
