@@ -1990,6 +1990,9 @@ img.recent-source-icon { width: 20px; height: 20px; object-fit: contain; filter:
 .announcement-warning {
     border-color: #d9a400;
 }
+.announcement a {
+    text-decoration: underline;
+}
 .announcement-dismiss {
     background: none;
     border: none;

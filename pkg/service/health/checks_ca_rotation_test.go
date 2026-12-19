@@ -52,7 +52,7 @@ func TestCAExpiry_OffersToContinueAPendingReplacement(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		r := NewRegistry()
 		ca := buildCA(t, time.Now(), time.Now().Add(1000*24*time.Hour))
-		RegisterCACertExpiryCheck(r, func() *x509.Certificate { return ca }, nil, func() bool { return pending })
+		RegisterCACertExpiryCheck(r, func() *x509.Certificate { return ca }, func() bool { return pending })
 
 		findings := r.RunAll()[0].Findings
 		if (len(findings) == 1) != pending {
