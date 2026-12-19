@@ -91,3 +91,86 @@ func TestRevertCACert_KeepsOtherInstances(t *testing.T) {
 		t.Errorf("want the factory bundle, got:\n%s", got)
 	}
 }
+
+func TestRemoveCAs(t *testing.T) {
+	_, a := testCA(t, "a")
+	_, b := testCA(t, "b")
+	_, factory := testCA(t, "")
+
+	// As mockSSH, but the bundle changes with the final mv.
+	bundle := string(encodeCA(factory)) + labelledEntry([]*x509.Certificate{a, b})
+	uploaded := ""
+	m := NewManager("", nil, nil)
+	m.NewSSH = func(string) SSHClient {
+		return &mockSSH{
+			runFunc: func(command string) (string, error) {
+				switch {
+				case strings.HasPrefix(command, "mv "):
+					bundle = uploaded
+				case command == "cat /etc/pki/tls/certs/ca-bundle.crt":
+					return bundle, nil
+				case strings.HasPrefix(command, "cat "):
+					return uploaded, nil
+				}
+
+				return "", nil
+			},
+			uploadContentFunc: func(content []byte, _ string) error {
+				uploaded = string(content)
+				return nil
+			},
+		}
+	}
+
+	if _, err := m.RemoveCAs("192.0.2.10", []*x509.Certificate{b}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := labelledCAs(bundle); len(got) != 1 || !got[0].Equal(a) {
+		t.Errorf("want only a, got %d CAs", len(got))
+	}
+
+	if _, err := m.RemoveCAs("192.0.2.10", []*x509.Certificate{a}); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(bundle, CALabel) || strings.TrimSpace(bundle) != strings.TrimSpace(string(encodeCA(factory))) {
+		t.Errorf("want the factory bundle, got:\n%s", bundle)
+	}
+}
+
+func TestDescribeSpeakerCAs(t *testing.T) {
+	own, replacedCA := testCA(t, "own")
+
+	if _, err := own.PrepareNextCA(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := own.ActivateNextCA(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := own.PrepareNextCA(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, other := testCA(t, "other-host")
+	bundle := labelledEntry([]*x509.Certificate{own.CACert(), own.NextCACert(), replacedCA, other})
+
+	got := NewManager("", nil, own).describeSpeakerCAs(bundle)
+	want := []string{CAOriginCurrent, CAOriginPrepared, CAOriginReplaced, CAOriginOther}
+
+	if len(got) != len(want) {
+		t.Fatalf("got %d CAs, want %d", len(got), len(want))
+	}
+
+	for i := range want {
+		if got[i].Origin != want[i] {
+			t.Errorf("CA %d: origin %q, want %q", i, got[i].Origin, want[i])
+		}
+	}
+
+	if got[3].Host != "other-host" || got[3].Fingerprint != certmanager.Fingerprint(other) {
+		t.Errorf("unexpected description: %+v", got[3])
+	}
+}

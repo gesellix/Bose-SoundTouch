@@ -1,12 +1,13 @@
 package health
 
 import (
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/gesellix/bose-soundtouch/pkg/service/certmanager"
 	"github.com/gesellix/bose-soundtouch/pkg/service/datastore"
 )
 
@@ -214,41 +215,19 @@ func runSpeakerCABundleCheck(
 }
 
 // unknownCAs describes the AfterTouch CAs in bundle that are not among
-// known. The host name is only in CAs created since v0.144.0.
+// known.
 func unknownCAs(bundle string, known []*x509.Certificate) []string {
 	var out []string
 
-	seen := map[string]bool{}
-	for _, ca := range known {
-		seen[string(ca.Raw)] = true
-	}
-
+	seen := slices.Clone(known)
 	parts := strings.Split(bundle, caLabel)
 
 	for i := 1; i < len(parts)-1; i += 2 {
-		for rest := []byte(parts[i]); ; {
-			var block *pem.Block
-
-			block, rest = pem.Decode(rest)
-			if block == nil {
-				break
+		for _, ca := range certmanager.ParseCertificates([]byte(parts[i])) {
+			if !slices.ContainsFunc(seen, ca.Equal) {
+				seen = append(seen, ca)
+				out = append(out, certmanager.DescribeCA(ca))
 			}
-
-			ca, err := x509.ParseCertificate(block.Bytes)
-			if err != nil || seen[string(ca.Raw)] {
-				continue
-			}
-
-			seen[string(ca.Raw)] = true
-
-			host := "unknown host"
-			if len(ca.Subject.OrganizationalUnit) > 0 {
-				host = "host " + ca.Subject.OrganizationalUnit[0]
-			}
-
-			fingerprint := sha256.Sum256(ca.Raw)
-			out = append(out, fmt.Sprintf("%s, created %s, SHA-256 %x",
-				host, ca.NotBefore.UTC().Format("2006-01-02"), fingerprint[:4]))
 		}
 	}
 

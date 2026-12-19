@@ -84,6 +84,7 @@ type MigrationSummary struct {
 	AccountID                string      `json:"account_id,omitempty"`
 	FirmwareVersion          string      `json:"firmware_version,omitempty"`
 	CACertTrusted            bool        `json:"ca_cert_trusted"`
+	AfterTouchCAs            []SpeakerCA `json:"aftertouch_cas,omitempty"` // AfterTouch CAs on the speaker, from any instance
 	ServerHTTPSURL           string      `json:"server_https_url,omitempty"`
 	CurrentResolvConf        string      `json:"current_resolv_conf,omitempty"`
 	PlannedResolv            string      `json:"planned_resolv,omitempty"`
@@ -167,6 +168,9 @@ type Manager struct {
 	ServerURL string
 	DataStore *datastore.DataStore
 	Crypto    *certmanager.CertificateManager
+	// RevertCA selects the AfterTouch CAs that RevertMigration removes from the
+	// speaker. If nil, these are the CAs of this instance, or all without Crypto.
+	RevertCA  func(*x509.Certificate) bool
 	NewSSH    func(host string) SSHClient
 	NewTelnet func(host string) TelnetClient
 
@@ -1431,17 +1435,17 @@ func (m *Manager) TrustCACert(deviceIP string) (string, error) {
 // primary safety net for our own writes. See issue #262 for the original
 // failure-mode reporter.
 func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (string, error) {
-	return m.updateSpeakerCAs(deviceIP, caCertPEM, m.isObsoleteCA)
-}
-
-// updateSpeakerCAs installs the CAs in caCertPEM and removes those AfterTouch
-// CAs for which obsolete returns true.
-func (m *Manager) updateSpeakerCAs(deviceIP string, caCertPEM []byte, obsolete func(*x509.Certificate) bool) (string, error) {
 	install := certmanager.ParseCertificates(caCertPEM)
 	if len(install) == 0 {
 		return "", fmt.Errorf("CA payload does not contain a PEM certificate")
 	}
 
+	return m.updateSpeakerCAs(deviceIP, install, m.isObsoleteCA)
+}
+
+// updateSpeakerCAs installs the given CAs, if any, and removes those AfterTouch
+// CAs for which obsolete returns true.
+func (m *Manager) updateSpeakerCAs(deviceIP string, install []*x509.Certificate, obsolete func(*x509.Certificate) bool) (string, error) {
 	client := m.NewSSH(deviceIP)
 	rwCmd := remountRootRW
 
@@ -2202,13 +2206,7 @@ func (m *Manager) revertCACert(client SSHClient, rwCmd string) string {
 		logs += fmt.Sprintf("Removing local CA certificate from %s\n", bundlePath)
 		fmt.Printf("Removing local CA certificate from %s\n", bundlePath)
 
-		// Without Crypto there's no telling whose CA it is, so all of them go.
-		var keep []*x509.Certificate
-		if m.Crypto != nil {
-			keep, _ = mergeCAs(labelledCAs(bundleContent), nil, func(ca *x509.Certificate) bool {
-				return m.isOwnCA(ca) || m.isObsoleteCA(ca)
-			})
-		}
+		keep, _ := mergeCAs(labelledCAs(bundleContent), nil, m.isRevertedCA)
 
 		bundleContent = stripAfterTouchEntries(bundleContent).CleanedBundle
 

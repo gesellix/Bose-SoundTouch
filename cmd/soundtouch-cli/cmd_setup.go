@@ -54,6 +54,8 @@ func setupCommand() *cli.Command {
 			setupEnableSSHCmd(),
 			setupRemoteServicesCmd(),
 			setupInstallCACmd(),
+			setupListCAsCmd(),
+			setupRemoveCACmd(),
 			setupMigrateCmd(),
 			setupRevertCmd(),
 			setupRebootCmd(),
@@ -1609,6 +1611,7 @@ func setupRevertCmd() *cli.Command {
 		Before: RequireHost,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "method", Value: "ssh", Usage: "ssh | telnet"},
+			&cli.StringSliceFlag{Name: "remove-ca", Usage: "`FINGERPRINT` of the AfterTouch CA to remove, or \"all\" (ssh only, repeatable). Required when the speaker has more than one, see setup list-cas"},
 			&cli.StringFlag{Name: "marge-url", Usage: "Override the canonical Bose margeServerUrl (telnet only)"},
 			&cli.StringFlag{Name: "stats-url", Usage: "Override the canonical Bose statsServerUrl (telnet only)"},
 			&cli.StringFlag{Name: "sw-update-url", Usage: "Override the canonical Bose swUpdateUrl (telnet only)"},
@@ -1630,7 +1633,18 @@ func setupRevertCmd() *cli.Command {
 				return err
 			}
 
+			if method != "ssh" && c.IsSet("remove-ca") {
+				return fmt.Errorf("--remove-ca requires --method=ssh")
+			}
+
 			m := setup.NewManager("", nil, nil)
+
+			if method == "ssh" {
+				if err := selectRevertedCAs(m, cfg.Host, c.StringSlice("remove-ca")); err != nil {
+					PrintError(err.Error())
+					return err
+				}
+			}
 
 			fmt.Printf("Reverting migration on %s using method=%s...\n", cfg.Host, method)
 

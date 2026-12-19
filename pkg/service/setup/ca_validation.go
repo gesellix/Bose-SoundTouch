@@ -92,12 +92,17 @@ func validateCABundleBytes(bundle []byte) (int, error) {
 
 // validateAfterTouchLabelBracketing asserts the AfterTouch CALabel
 // sentinel appears exactly twice in bundle (open + close), and that
-// wantCerts CERTIFICATE blocks sit between the two occurrences.
+// wantCerts CERTIFICATE blocks sit between the two occurrences. Without
+// any AfterTouch CA there is no sentinel either.
 // Used as a post-upload check to detect transport truncation that
 // either drops the closing sentinel or drops the certificate body
 // between them.
 func validateAfterTouchLabelBracketing(bundle []byte, wantCerts int) error {
 	count := strings.Count(string(bundle), CALabel)
+	if wantCerts == 0 && count == 0 {
+		return nil
+	}
+
 	if count != 2 {
 		return fmt.Errorf("AfterTouch CA label %q appears %d times, want exactly 2 (open + close)", CALabel, count)
 	}

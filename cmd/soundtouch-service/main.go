@@ -2373,6 +2373,7 @@ func setupRouter(server *handlers.Server, stockholmHandler *stockholm.Handler, w
 		// reboot.
 		r.Post("/peer-probe/{deviceId}", server.HandlePeerProbe)
 		r.Post("/trust-ca/{deviceId}", server.HandleTrustCACert)
+		r.Delete("/speaker-cas/{deviceId}/{fingerprint}", server.HandleRemoveSpeakerCA)
 		r.Post("/ensure-remote-services/{deviceId}", server.HandleEnsureRemoteServices)
 		r.Post("/remove-remote-services/{deviceId}", server.HandleRemoveRemoteServices)
 		r.Post("/backup/{deviceId}", server.HandleBackupConfig)

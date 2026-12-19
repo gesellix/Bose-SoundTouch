@@ -2399,6 +2399,7 @@ async function showSummary(deviceId) {
             trustBtn.style.display = canTrust ? "inline-block" : "none";
             trustBtn.onclick = () => trustCA(deviceId, ip);
         }
+        renderSpeakerCAs(deviceId, summary.aftertouch_cas || []);
 
         // The HTTPS Connection Test runs `curl` on the device via SSH —
         // upload-temp-CA + run-curl — so the panel is irrelevant when
@@ -2930,6 +2931,76 @@ async function trustCA(deviceId, ip) {
     } catch (error) {
         statusDiv.style.backgroundColor = "#ffcccc";
         statusDiv.textContent = "Error trusting CA on " + display + ": " + error;
+    }
+}
+
+// renderSpeakerCAs lists the AfterTouch CAs on the speaker. It can have those of
+// several AfterTouch instances, and only the user knows which are still needed.
+function renderSpeakerCAs(deviceId, cas) {
+    const list = document.getElementById("state-ca-list");
+    if (!list) return;
+    list.replaceChildren();
+    if (cas.length === 0) return;
+
+    const title = document.createElement("div");
+    title.style.color = "#555";
+    title.textContent = "AfterTouch CAs on this speaker:";
+    list.appendChild(title);
+
+    const origins = {
+        current: "in use by this AfterTouch",
+        prepared: "prepared to replace the current one",
+        replaced: "used by this AfterTouch before",
+        other: "from another AfterTouch or an earlier installation",
+    };
+
+    for (const ca of cas) {
+        const row = document.createElement("div");
+        row.className = "speaker-ca";
+        row.style.marginTop = "4px";
+
+        const text = document.createElement("span");
+        text.textContent = `${origins[ca.origin] || ca.origin}: host ${ca.host || "unknown"}, `
+            + `created ${ca.created.slice(0, 10)}, valid until ${ca.valid_until.slice(0, 10)}`
+            + `${ca.expired ? " (expired)" : ""}, SHA-256 ${ca.fingerprint.slice(0, 8)}`;
+        text.title = ca.fingerprint;
+        row.appendChild(text);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Remove";
+        btn.style.cssText = "margin-left: 8px; padding: 1px 6px; font-size: 0.9em";
+        btn.onclick = () => removeSpeakerCA(deviceId, ca, text.textContent, btn);
+        row.appendChild(btn);
+
+        list.appendChild(row);
+    }
+}
+
+async function removeSpeakerCA(deviceId, ca, description, button) {
+    const consequence = ca.origin === "current" || ca.origin === "prepared"
+        ? "The speaker will reject HTTPS connections to this AfterTouch."
+        : "The speaker will reject HTTPS connections to the AfterTouch it belongs to.";
+    if (!window.confirm(`Remove this CA from ${getDeviceDisplayName(deviceId)}?\n\n${description}\n\n${consequence}`)) return;
+
+    button.disabled = true;
+    const statusDiv = document.getElementById("status");
+    statusDiv.style.display = "block";
+    statusDiv.style.backgroundColor = "#ffffcc";
+    statusDiv.textContent = "Removing the CA...";
+
+    try {
+        const response = await fetch(`/api/setup/speaker-cas/${encodeURIComponent(deviceId)}/${encodeURIComponent(ca.fingerprint)}`, {method: "DELETE"});
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || result.message || `HTTP ${response.status}`);
+
+        statusDiv.style.backgroundColor = "#ccffcc";
+        statusDiv.textContent = "CA removed.";
+        showSummary(deviceId);
+    } catch (error) {
+        button.disabled = false;
+        statusDiv.style.backgroundColor = "#ffcccc";
+        statusDiv.textContent = "Failed to remove the CA: " + (error.message || error);
     }
 }
 

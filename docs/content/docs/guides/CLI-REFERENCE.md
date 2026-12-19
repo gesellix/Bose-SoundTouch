@@ -1401,6 +1401,33 @@ soundtouch-cli --host <device> setup install-ca --service-url https://192.0.2.10
 `--auth` (`user:pass`) supplies basic-auth credentials up front; omit it to
 be prompted interactively if the endpoint returns 401.
 
+CAs of other AfterTouch instances stay on the speaker.
+
+#### `setup list-cas`
+
+Lists the AfterTouch CAs the speaker trusts, with the host that created each
+one (only known for CAs created after v0.143.0), its creation and expiry date,
+and its fingerprint. Requires SSH.
+
+```bash
+soundtouch-cli --host <device> setup list-cas --service-url http://192.0.2.10:8000
+```
+
+`--service-url` is optional. It marks the CA that this AfterTouch uses, which
+also works for older CAs without a host name. `--auth` works as for
+`setup install-ca`.
+
+#### `setup remove-ca`
+
+Removes AfterTouch CAs from the speaker via SSH. The speaker then rejects HTTPS
+connections to the AfterTouch they belong to. Factory CAs are never touched.
+
+```bash
+soundtouch-cli --host <device> setup remove-ca --fingerprint 1a2b3c4d
+```
+
+Take `--fingerprint` from `setup list-cas`, or use `all`. It can be repeated.
+
 #### `setup migrate`
 
 Applies a migration method to point the speaker at AfterTouch — the CLI
@@ -1438,7 +1465,11 @@ Undoes a migration. The default `--method ssh` is the CLI equivalent of the
 web UI's **Revert to Defaults** button: it restores
 `SoundTouchSdkPrivateCfg.xml`, `/etc/hosts`, and `/etc/resolv.conf` from their
 `.original` backups, removes the AfterTouch DNS-hook artifacts, and strips
-just the AfterTouch-labeled certificate out of the trust bundle.
+just the AfterTouch CA out of the trust bundle.
+
+If the speaker has the CAs of several AfterTouch instances, the command lists
+them and stops before changing anything. Choose the one to remove with
+`--remove-ca <fingerprint>` (repeatable), or remove all with `--remove-ca all`.
 
 ```bash
 soundtouch-cli --host <device> setup revert
