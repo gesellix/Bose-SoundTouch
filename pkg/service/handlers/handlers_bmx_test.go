@@ -349,3 +349,18 @@ func TestHandleTuneInPlayback_Authorized(t *testing.T) {
 		t.Errorf("Expected audio streamUrl, got %v", resp["audio"])
 	}
 }
+
+// Bose removed Radioplayer from SoundTouch on 2024-01-22, and the API host in the
+// registry no longer exists. Speakers would offer a service that can't work.
+// https://www.teltarif.de/bosesoundtouch-radioplayer-abschaltung/news/94364.html
+func TestBMXServices_WithoutRadioplayer(t *testing.T) {
+	if _, err := extractBMXService(bmxServicesJSON, "RADIOPLAYER"); err == nil {
+		t.Error("RADIOPLAYER is still in the registry")
+	}
+
+	for _, name := range []string{"TUNEIN", "LOCAL_INTERNET_RADIO", "SIRIUSXM_EVEREST", "RADIO_BROWSER"} {
+		if _, err := extractBMXService(bmxServicesJSON, name); err != nil {
+			t.Error(err)
+		}
+	}
+}
