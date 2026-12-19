@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/chromedp/cdproto v0.161.6
+	github.com/chromedp/cdproto v0.162.3
 	github.com/chromedp/chromedp v0.24.8
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/gopacket v1.1.19
@@ -13,10 +13,10 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/russross/blackfriday/v2 v2.1.0
 	github.com/sergi/go-diff v1.4.5
-	github.com/srwiley/oksvg v0.0.0-20261210181853-9c80e0ef424a
+	github.com/srwiley/oksvg v0.1.0
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
 	github.com/urfave/cli/v2 v2.27.7
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
