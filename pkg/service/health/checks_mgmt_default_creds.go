@@ -28,7 +28,7 @@ const (
 func RegisterMgmtDefaultCredentialsCheck(r *Registry, getMgmtCredentials func() (username, password string)) {
 	r.Register(Check{
 		ID:    CheckIDMgmtDefaultCredentials,
-		Title: "Management API credentials have been changed from the published default",
+		Title: "Management API credentials",
 		Run: func() []Finding {
 			username, password := getMgmtCredentials()
 			return runMgmtDefaultCredentialsCheck(username, password)

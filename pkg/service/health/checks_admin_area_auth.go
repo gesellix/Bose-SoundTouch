@@ -20,7 +20,7 @@ const CheckIDAdminAreaAuth = "admin_area_auth_available"
 func RegisterAdminAreaAuthCheck(r *Registry, getAdminAreaAuthMode func() string) {
 	r.Register(Check{
 		ID:    CheckIDAdminAreaAuth,
-		Title: "Admin area can require login for the entire admin console, not just Spotify/Amazon linking",
+		Title: "Admin area login",
 		Run: func() []Finding {
 			return runAdminAreaAuthCheck(getAdminAreaAuthMode)
 		},

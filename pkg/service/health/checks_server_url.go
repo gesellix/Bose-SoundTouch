@@ -29,7 +29,7 @@ const CheckIDServerURLReachable = "server_url_reachable"
 func RegisterServerURLReachableCheck(r *Registry, getServerURL func() string) {
 	r.Register(Check{
 		ID:    CheckIDServerURLReachable,
-		Title: "Service is reachable at configured server URL",
+		Title: "Access to the configured server URL",
 		Run: func() []Finding {
 			return runServerURLReachableCheck(getServerURL())
 		},

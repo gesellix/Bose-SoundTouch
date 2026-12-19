@@ -41,7 +41,7 @@ const CheckIDRuntimeBmxURLStale = "runtime_bmx_url_stale"
 func RegisterRuntimeBmxURLStaleCheck(r *Registry, ds *datastore.DataStore, readBmxURL func(ip string) (string, bool), dnsRunningFn func() bool) {
 	r.Register(Check{
 		ID:    CheckIDRuntimeBmxURLStale,
-		Title: "Speaker runtime bmxRegistryUrl points at AfterTouch, not the Bose cloud",
+		Title: "bmxRegistryUrl on the speakers",
 		Run: func() []Finding {
 			return runRuntimeBmxURLStaleCheck(ds, readBmxURL, dnsRunningFn)
 		},

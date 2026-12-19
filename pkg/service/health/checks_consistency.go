@@ -114,7 +114,7 @@ func fetchSpeakerMargeAccountFromURL(ctx context.Context, infoURL string) string
 func RegisterPresetsConsistencyCheck(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDPresetsConsistency,
-		Title: "Presets, recents and sources cross-reference consistently",
+		Title: "References between presets, recents and sources",
 		Run: func() []Finding {
 			return runPresetsConsistencyCheck(ds)
 		},

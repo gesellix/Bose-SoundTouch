@@ -52,7 +52,7 @@ var firmwarePlaceholderAccounts = map[string]bool{
 func RegisterSourcesXMLDiff(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDSourcesXMLDiff,
-		Title: "Speaker /sources should match service Sources.xml",
+		Title: "Sources on the speakers and in Sources.xml",
 		Run: func() []Finding {
 			return runSourcesXMLDiff(ds)
 		},

@@ -132,7 +132,7 @@ type speakerInfoXML struct {
 func RegisterSpeakerInfoReachable(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDSpeakerInfoReachable,
-		Title: "Speakers respond on :8090/info",
+		Title: "Speaker response on :8090/info",
 		Run: func() []Finding {
 			return runSpeakerInfoReachable(ds)
 		},

@@ -341,7 +341,7 @@ AfterTouch (the `dns_bypass_risk` situation), it fails like TuneIn does, where
 an absolute AfterTouch URL would still play.
 
 Existing presets with an absolute location are listed by the Health check
-"Internet Radio presets use relative station locations", which can store them
+"Station locations of Internet Radio presets", which can store them
 again in the relative form. When comparing content (catalog, recents
 artwork, preset sharing, the cross-side preset check), AfterTouch and the
 player treat the absolute and the relative location of the same station as

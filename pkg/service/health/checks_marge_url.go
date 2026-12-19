@@ -39,7 +39,7 @@ const CheckIDSpeakerMargeURL = "speaker_marge_url"
 func RegisterSpeakerMargeURLCheck(r *Registry, ds *datastore.DataStore, expectedHostsFn func() []string) {
 	r.Register(Check{
 		ID:    CheckIDSpeakerMargeURL,
-		Title: "Speaker <margeURL> matches AfterTouch's configured hosts",
+		Title: "<margeURL> on the speakers",
 		Run: func() []Finding {
 			return runSpeakerMargeURLCheck(ds, expectedHostsFn)
 		},

@@ -23,7 +23,7 @@ const CheckIDSpotifyAccountLinked = "spotify_account_linked"
 func RegisterSpotifyAccountLinkedCheck(r *Registry, getSpotifyConfigured func() bool, getLinkedAccountCount func() int) {
 	r.Register(Check{
 		ID:    CheckIDSpotifyAccountLinked,
-		Title: "Spotify account is linked",
+		Title: "Spotify account link",
 		Run: func() []Finding {
 			return runSpotifyAccountLinkedCheck(getSpotifyConfigured(), getLinkedAccountCount())
 		},

@@ -34,7 +34,7 @@ const CheckIDOAuthTargetReachable = "oauth_target_reachable"
 func RegisterOAuthTargetReachableCheck(r *Registry, getServerURL func() string, getDNSRunning func() (bool, string)) {
 	r.Register(Check{
 		ID:    CheckIDOAuthTargetReachable,
-		Title: "OAuth subdomain is resolvable from the configured serverURL",
+		Title: "Lookup of the OAuth subdomain",
 		Run: func() []Finding {
 			return runOAuthTargetReachableCheck(getServerURL(), getDNSRunning)
 		},

@@ -40,7 +40,7 @@ func RegisterDNSSpeakerUsageCheck(
 ) {
 	r.Register(Check{
 		ID:    CheckIDDNSSpeakerUsage,
-		Title: "Speakers resolve Bose hostnames through AfterTouch",
+		Title: "DNS requests from the speakers",
 		Run: func() []Finding {
 			return runDNSSpeakerUsageCheck(ds, statusFn, clientIPsFn)
 		},
