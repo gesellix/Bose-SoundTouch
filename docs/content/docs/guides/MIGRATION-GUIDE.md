@@ -205,7 +205,7 @@ Three rows tell you the speaker's current state at a glance:
 - **Transports** — whether SSH and Telnet:17000 are reachable. The wizard's choices are driven by these.
 - **Migration State** — three orthogonal axes:
   - *URL Configuration* — original Bose URLs or AfterTouch URLs (with a special "intercepted via DNS" verdict when the resolv.conf hook is doing the redirect).
-  - *DNS Interception* — none, or `/etc/resolv.conf` hook active.
+  - *DNS Interception* — none, `/etc/resolv.conf` hook active, or the address of another server if the hook points to a different AfterTouch.
   - *CA / TLS* — local root CA installed on the device, with `Trust CA Now` and `Download CA cert` actions inline.
 - **Preconditions** — `remote_services` persistence, account pairing state, and XML config backup presence.
 
