@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/service/datastore"
 	"github.com/gesellix/bose-soundtouch/pkg/service/health"
 	"github.com/gesellix/bose-soundtouch/pkg/service/setup"
+	"github.com/go-chi/chi/v5"
 )
 
 const caBundlePath = "/etc/pki/tls/certs/ca-bundle.crt"
@@ -410,4 +413,52 @@ func setupManagerFor(c caTestSetup, crypto *certmanager.CertificateManager) *set
 	sm.NewSSH = c.sm.NewSSH
 
 	return sm
+}
+
+func TestHandleRemoveSpeakerCA(t *testing.T) {
+	c := newCATestSetup(t)
+
+	other := certmanager.NewCertificateManager(t.TempDir())
+	if err := other.EnsureCA(); err != nil {
+		t.Fatal(err)
+	}
+
+	otherPEM, err := os.ReadFile(other.GetCACertPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.sm.TrustCACertFromBytes("192.0.2.11", otherPEM); err != nil {
+		t.Fatal(err)
+	}
+
+	r := chi.NewRouter()
+	r.Delete("/speaker-cas/{deviceId}/{fingerprint}", c.HandleRemoveSpeakerCA)
+
+	remove := func(device, fingerprint string) int {
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/speaker-cas/"+device+"/"+fingerprint, nil))
+
+		return rr.Code
+	}
+
+	fingerprint := certmanager.Fingerprint(other.CACert())
+
+	if got := remove("DEVICEID01", fingerprint[:8]); got != http.StatusNotFound {
+		t.Errorf("incomplete fingerprint: got %d, want 404", got)
+	}
+
+	if got := remove("DEVICEID01", fingerprint); got != http.StatusOK {
+		t.Fatalf("got %d, want 200", got)
+	}
+
+	if current, count := c.installed(c.kitchen, "192.0.2.11"); !current || count != 1 {
+		t.Errorf("want only our CA left, got current=%v, count=%d", current, count)
+	}
+
+	c.bath.offline = true
+
+	if got := remove("DEVICEID02", fingerprint); got != http.StatusBadGateway {
+		t.Errorf("unreachable speaker: got %d, want 502", got)
+	}
 }

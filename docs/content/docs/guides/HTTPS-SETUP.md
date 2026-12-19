@@ -58,7 +58,9 @@ If a speaker can't be reached, AfterTouch stops after the first step, and everyt
 
 A speaker can trust the CAs of several AfterTouch instances. Installing, replacing or reverting the CA in one instance keeps the CAs of the others. AfterTouch only removes CAs that have expired, and those it used itself before. (Versions up to v0.143.0 remove all other AfterTouch CAs when they install their own.)
 
-The Health tab lists CAs of other instances on a speaker, with their creation date and, for CAs created by newer versions, the host name of that AfterTouch. If they are left over from an earlier installation, remove them there.
+The Migration tab lists all AfterTouch CAs on a speaker under **CA / TLS**: whether this AfterTouch uses or used them, when they were created and, for CAs created by newer versions, on which host. You can remove each one there. The CLI has `setup list-cas` and `setup remove-ca` for the same.
+
+The Health tab points out speakers with CAs of other instances, and can remove all of these at once.
 
 ### Other clients
 

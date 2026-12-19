@@ -106,6 +106,8 @@ func (m *Manager) applyProbeCACert(summary *MigrationSummary, probe *speakerProb
 		return
 	}
 
+	summary.AfterTouchCAs = m.describeSpeakerCAs(bundle)
+
 	if m.Crypto != nil {
 		if certData, ok := m.firstCACertBodyLine(); ok {
 			summary.CACertTrusted = strings.Contains(bundle, certData)

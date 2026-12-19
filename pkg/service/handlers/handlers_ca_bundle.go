@@ -2,9 +2,14 @@ package handlers
 
 import (
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"slices"
 
+	"github.com/gesellix/bose-soundtouch/pkg/service/certmanager"
 	"github.com/gesellix/bose-soundtouch/pkg/service/health"
+	"github.com/go-chi/chi/v5"
 )
 
 // restoreAndInjectCAFix is the FixFunc registered for
@@ -76,6 +81,48 @@ func (s *Server) removeOtherCAsFix(target health.Target) (string, error) {
 	}
 
 	return fmt.Sprintf("Device %s: only this AfterTouch's CA is left.", target.Device), nil
+}
+
+// HandleRemoveSpeakerCA removes one AfterTouch CA from a speaker, by the
+// fingerprint that the migration summary lists.
+func (s *Server) HandleRemoveSpeakerCA(w http.ResponseWriter, r *http.Request) {
+	deviceIP, err := s.resolveDeviceIDToIP(chi.URLParam(r, "deviceId"))
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	// One change to the CAs at a time, see rotateCA.
+	if !s.caRotation.TryLock() {
+		writeJSONError(w, http.StatusConflict, errCARotationRunning.Error())
+		return
+	}
+	defer s.caRotation.Unlock()
+
+	cas, ok := s.sm.ListAfterTouchCAs(deviceIP)
+	if !ok {
+		writeJSONError(w, http.StatusBadGateway, "The speaker can't be reached over SSH")
+		return
+	}
+
+	fingerprint := chi.URLParam(r, "fingerprint")
+
+	i := slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return certmanager.Fingerprint(ca) == fingerprint })
+	if i < 0 {
+		writeJSONError(w, http.StatusNotFound, "The speaker doesn't have this CA")
+		return
+	}
+
+	if _, err := s.sm.RemoveCAs(deviceIP, cas[i:i+1]); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	if err := json.NewEncoder(w).Encode(map[string]bool{"ok": true}); err != nil {
+		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
+	}
 }
 
 // knownCAs are all CAs of this instance, also those it used before.
