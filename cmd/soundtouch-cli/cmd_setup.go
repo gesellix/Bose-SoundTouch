@@ -1275,8 +1275,8 @@ func setupMigrateCmd() *cli.Command {
 // to install the CA via the nil Manager.Crypto and NPE) finds the cert
 // already trusted and skips its internal install step.
 //
-// All operations are idempotent: TrustCACertFromBytes rebuilds the
-// bundle stripping any prior CALabel block before re-appending.
+// All operations are idempotent: TrustCACertFromBytes doesn't
+// install the same CA twice.
 func preInstallCAForCLI(deviceIP, serviceURL string) error {
 	certPEM, err := fetchCACert(serviceURL, "")
 	if err != nil {

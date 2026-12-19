@@ -12,6 +12,7 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/models"
 	"github.com/gesellix/bose-soundtouch/pkg/service/certmanager"
 	"github.com/gesellix/bose-soundtouch/pkg/service/datastore"
+	"github.com/gesellix/bose-soundtouch/pkg/service/health"
 	"github.com/gesellix/bose-soundtouch/pkg/service/setup"
 )
 
@@ -48,6 +49,12 @@ func (c *caTestSpeaker) Run(command string) (string, error) {
 		}
 	case fields[0] == "cat":
 		return c.files[fields[1]], nil
+	case fields[0] == "cp":
+		c.files[fields[2]] = c.files[fields[1]]
+	case strings.HasPrefix(command, "[ -f"):
+		if _, ok := c.files[fields[2]]; !ok {
+			return "", errors.New("no such file")
+		}
 	case fields[0] == "mv":
 		c.files[fields[2]] = c.files[fields[1]]
 		delete(c.files, fields[1])
@@ -139,12 +146,11 @@ func newCATestSetup(t *testing.T) caTestSetup {
 	return c
 }
 
-// trusts checks a speaker's AfterTouch CAs: exactly want, by certificate name.
-func (c caTestSetup) installed(ip string) (current, previous bool, count int) {
-	cas := c.sm.ReadSpeakerCAs(ip)
-	previousCA, _ := c.crypto.PreviousCACert()
-
-	return cas.Trusts(c.crypto.CACert()), cas.Trusts(previousCA), cas.Installed()
+// installed tells whether the speaker has the CA in use, and how many CAs it
+// has besides the factory content.
+func (c caTestSetup) installed(sp *caTestSpeaker, ip string) (current bool, count int) {
+	return c.sm.ReadSpeakerCAs(ip).Trusts(c.crypto.CACert()),
+		strings.Count(sp.files[caBundlePath], "BEGIN CERTIFICATE") - 1
 }
 
 func TestRotateCA(t *testing.T) {
@@ -185,8 +191,8 @@ func TestRotateCA(t *testing.T) {
 
 	c.cleanUpPreviousCA(time.Now())
 
-	for _, ip := range []string{"192.0.2.11", "192.0.2.12"} {
-		if current, _, count := c.installed(ip); !current || count != 1 || c.sm.ReadSpeakerCAs(ip).Trusts(oldCA) {
+	for ip, sp := range map[string]*caTestSpeaker{"192.0.2.11": c.kitchen, "192.0.2.12": c.bath} {
+		if current, count := c.installed(sp, ip); !current || count != 1 || c.sm.ReadSpeakerCAs(ip).Trusts(oldCA) {
 			t.Errorf("%s should have only the new CA (current=%v, count=%d)", ip, current, count)
 		}
 	}
@@ -222,7 +228,7 @@ func TestRotateCA_StopsWhenASpeakerFails(t *testing.T) {
 				t.Error("went on despite the failure")
 			}
 
-			if current, _, _ := c.installed("192.0.2.11"); !current {
+			if current, _ := c.installed(c.kitchen, "192.0.2.11"); !current {
 				t.Error("the reachable speaker lost the current CA")
 			}
 
@@ -267,7 +273,7 @@ func TestRotateCA_SkippedSpeakerCatchesUp(t *testing.T) {
 	c.bath.offline = false
 	c.cleanUpPreviousCA(time.Now())
 
-	if current, _, count := c.installed("192.0.2.12"); !current || count != 1 {
+	if current, count := c.installed(c.bath, "192.0.2.12"); !current || count != 1 {
 		t.Errorf("the speaker didn't catch up (current=%v, count=%d)", current, count)
 	}
 
@@ -311,4 +317,97 @@ func TestCACleanupDue(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
+}
+
+// Two AfterTouch instances can share a speaker. Neither may remove the CA of
+// the other on its own.
+func TestCAsOfOtherInstancesStay(t *testing.T) {
+	c := newCATestSetup(t)
+
+	other := certmanager.NewCertificateManager(t.TempDir())
+	other.CommonName = "other-host"
+
+	if err := other.EnsureCA(); err != nil {
+		t.Fatal(err)
+	}
+
+	otherPEM, err := os.ReadFile(other.GetCACertPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const ip = "192.0.2.11"
+
+	check := func(step string, wantOther bool, wantCount int) {
+		t.Helper()
+
+		current, count := c.installed(c.kitchen, ip)
+		if hasOther := c.sm.ReadSpeakerCAs(ip).Trusts(other.CACert()); !current || hasOther != wantOther || count != wantCount {
+			t.Errorf("%s: own CA %v, other CA %v, %d in total; want true, %v, %d", step, current, hasOther, count, wantOther, wantCount)
+		}
+	}
+
+	// As the other instance does it: it doesn't know ours.
+	if _, err := setupManagerFor(c, nil).TrustCACertFromBytes(ip, otherPEM); err != nil {
+		t.Fatal(err)
+	}
+
+	check("other instance installed its CA", true, 2)
+
+	if _, err := c.sm.TrustCACert(ip); err != nil {
+		t.Fatal(err)
+	}
+
+	check("own CA installed again", true, 2)
+
+	if _, err := c.rotateCA(false); err != nil {
+		t.Fatal(err)
+	}
+
+	c.cleanUpPreviousCA(time.Now())
+	check("own CA replaced", true, 2)
+
+	target := health.Target{Device: "DEVICEID01"}
+
+	if _, err := c.restoreAndInjectCAFix(target); err != nil {
+		t.Fatal(err)
+	}
+
+	check("factory bundle restored", true, 2)
+
+	if _, err := c.removeOtherCAsFix(target); err != nil {
+		t.Fatal(err)
+	}
+
+	check("others removed on request", false, 1)
+}
+
+// A speaker that comes back after the cleanup ended still has a CA we know.
+func TestReplacedCAIsRemovedLater(t *testing.T) {
+	c := newCATestSetup(t)
+	oldCA := c.crypto.CACert()
+	c.bath.offline = true
+
+	if _, err := c.rotateCA(true); err != nil {
+		t.Fatal(err)
+	}
+
+	c.cleanUpPreviousCA(time.Now().Add(31 * 24 * time.Hour))
+
+	c.bath.offline = false
+
+	if _, err := c.injectCACertFix(health.Target{Device: "DEVICEID02"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if current, count := c.installed(c.bath, "192.0.2.12"); !current || count != 1 || c.sm.ReadSpeakerCAs("192.0.2.12").Trusts(oldCA) {
+		t.Errorf("want only the new CA, got current=%v, count=%d", current, count)
+	}
+}
+
+func setupManagerFor(c caTestSetup, crypto *certmanager.CertificateManager) *setup.Manager {
+	sm := setup.NewManager("http://localhost:8000", nil, crypto)
+	sm.NewSSH = c.sm.NewSSH
+
+	return sm
 }
