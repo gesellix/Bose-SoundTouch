@@ -26,7 +26,7 @@ const (
 func RegisterSourcesXMLPresent(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDSourcesXMLPresent,
-		Title: "Default sources are materialised on disk",
+		Title: "Default sources on disk",
 		Run: func() []Finding {
 			return runSourcesXMLPresent(ds)
 		},

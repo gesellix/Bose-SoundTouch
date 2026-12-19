@@ -15,7 +15,7 @@ const CheckIDPublicNetworkPlayer = "public_network_player_open"
 func RegisterPublicNetworkPlayerCheck(r *Registry, isOpen func() bool) {
 	r.Register(Check{
 		ID:    CheckIDPublicNetworkPlayer,
-		Title: "Embedded player is not exposed without login on a public deployment",
+		Title: "Player login on a public deployment",
 		Run: func() []Finding {
 			return runPublicNetworkPlayerCheck(isOpen())
 		},

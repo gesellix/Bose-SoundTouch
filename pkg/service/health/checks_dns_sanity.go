@@ -39,7 +39,7 @@ type ExpectedIPFunc func() string
 func RegisterDNSSanityCheck(r *Registry, statusFn DNSStatusFunc, startErrorFn func() string, expectedIPFn ExpectedIPFunc) {
 	r.Register(Check{
 		ID:    CheckIDDNSSanity,
-		Title: "DNS interception resolves Bose hostnames to this service",
+		Title: "DNS interception of Bose hostnames",
 		Run: func() []Finding {
 			// Enabled, but not running: speakers that use it can't resolve
 			// any name, not even that of a time server.

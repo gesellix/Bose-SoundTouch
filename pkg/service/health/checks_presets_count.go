@@ -41,7 +41,7 @@ type speakerPresetsXML struct {
 func RegisterPresetsCountCheck(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDPresetsCount,
-		Title: "Speaker preset count matches service Presets.xml",
+		Title: "Preset count on the speakers and in Presets.xml",
 		Run: func() []Finding {
 			return runPresetsCountCheck(ds)
 		},

@@ -86,7 +86,7 @@ func RegisterDNSBypassRiskCheck(
 ) {
 	r.Register(Check{
 		ID:    CheckIDDNSBypassRisk,
-		Title: "Speakers with DNS Discovery on resolve Bose hostnames through AfterTouch",
+		Title: "DNS settings on the speakers",
 		Run: func() []Finding {
 			return runDNSBypassRiskCheck(ds, dnsEnabledFn, expectedIPFn, clientIPsFn, resolutionFn)
 		},

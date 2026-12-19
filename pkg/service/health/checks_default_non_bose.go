@@ -38,7 +38,7 @@ const FixIDEvictDefaultNonBoseDevice = "evict_default_non_bose_device"
 func RegisterDefaultAccountNonBoseDevicesCheck(r *Registry, ds *datastore.DataStore) {
 	r.Register(Check{
 		ID:    CheckIDDefaultAccountNonBoseDevices,
-		Title: "Default-account devices are SoundTouch speakers",
+		Title: "Devices in the default account",
 		Run: func() []Finding {
 			return runDefaultAccountNonBoseDevicesCheck(ds)
 		},

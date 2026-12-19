@@ -83,7 +83,7 @@ type OrionPathsDeps struct {
 func RegisterOrionPathsCheck(r *Registry, ds *datastore.DataStore, deps OrionPathsDeps) {
 	r.Register(Check{
 		ID:    CheckIDOrionPaths,
-		Title: "Internet Radio presets use relative station locations",
+		Title: "Station locations of Internet Radio presets",
 		Run: func() []Finding {
 			return runOrionPathsCheck(ds, deps)
 		},
