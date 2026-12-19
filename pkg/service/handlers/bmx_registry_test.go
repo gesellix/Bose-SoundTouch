@@ -25,7 +25,8 @@ func TestHandleBMXRegistry_DNSDependent(t *testing.T) {
 	server := NewServer(ds, nil, localURL, false, false, false)
 
 	t.Run("DNSEnabled_UsesBoseURL", func(t *testing.T) {
-		server.SetDNSSettings(true, "8.8.8.8", ":5353")
+		server.SetDNSSettings(true, "8.8.8.8", freeDNSPort(t))
+		defer server.SetDNSSettings(false, "", "")
 
 		req := httptest.NewRequest("GET", "/bmx/v1/services", nil)
 		w := httptest.NewRecorder()

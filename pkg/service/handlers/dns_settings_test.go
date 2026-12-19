@@ -80,7 +80,5 @@ func TestDNSSettingsValidation(t *testing.T) {
 	}
 
 	// Shutdown server to clean up
-	if server.dnsDiscovery != nil {
-		_ = server.dnsDiscovery.Shutdown()
-	}
+	server.SetDNSSettings(false, "", "")
 }

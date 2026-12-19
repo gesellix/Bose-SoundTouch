@@ -1005,7 +1005,8 @@ func (m *Manager) checkDNSPreFlight() error {
 		return fmt.Errorf("DNS discovery server is not enabled. Please enable it in Settings before using /etc/resolv.conf migration")
 	}
 
-	if !strings.HasSuffix(settings.DNSBindAddr, ":53") && settings.DNSBindAddr != "53" {
+	// Empty means the default, :53.
+	if settings.DNSBindAddr != "" && !strings.HasSuffix(settings.DNSBindAddr, ":53") && settings.DNSBindAddr != "53" {
 		return fmt.Errorf("DNS discovery server is bound to %s, but port 53 is required for /etc/resolv.conf migration", settings.DNSBindAddr)
 	}
 

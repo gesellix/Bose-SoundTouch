@@ -402,6 +402,12 @@ async function fetchSettings() {
         if (settings.dns_enabled !== undefined) {
             document.getElementById("dns-enabled").checked = settings.dns_enabled;
         }
+        const dnsError = document.getElementById("dns-error");
+        if (dnsError) {
+            dnsError.textContent = settings.dns_error
+                ? `The DNS server isn't running, it is retried automatically: ${settings.dns_error}` : "";
+            dnsError.style.display = settings.dns_error ? "block" : "none";
+        }
         if (settings.dns_upstream) {
             document.getElementById("dns-upstream").value = settings.dns_upstream;
         }
