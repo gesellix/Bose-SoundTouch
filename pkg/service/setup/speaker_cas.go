@@ -212,6 +212,18 @@ func mergeCAs(existing, install []*x509.Certificate, obsolete func(*x509.Certifi
 	return merged, dropped
 }
 
+// appendCAs puts the AfterTouch CAs at the end of a bundle that has none.
+// Removing the previous entry leaves blank lines behind. They are trimmed here,
+// otherwise the bundle would grow with every change.
+func appendCAs(bundle string, cas []*x509.Certificate) string {
+	bundle = strings.TrimRight(bundle, "\n")
+	if bundle != "" {
+		bundle += "\n"
+	}
+
+	return bundle + labelledEntry(cas)
+}
+
 // labelledEntry is the text that holds the AfterTouch CAs in a bundle.
 func labelledEntry(cas []*x509.Certificate) string {
 	if len(cas) == 0 {

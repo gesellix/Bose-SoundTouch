@@ -1375,7 +1375,9 @@ func (m *Manager) RestoreCABundleFromOriginal(deviceIP string) error {
 	}
 
 	bundlePath := "/etc/pki/tls/certs/ca-bundle.crt"
+
 	client := m.NewSSH(deviceIP)
+	defer keepRootMountState(client)()
 
 	if _, err := client.Run(remountRootRW); err != nil {
 		return fmt.Errorf("remount rw: %w", err)
@@ -1447,6 +1449,8 @@ func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (strin
 // CAs for which obsolete returns true.
 func (m *Manager) updateSpeakerCAs(deviceIP string, install []*x509.Certificate, obsolete func(*x509.Certificate) bool) (string, error) {
 	client := m.NewSSH(deviceIP)
+	defer keepRootMountState(client)()
+
 	rwCmd := remountRootRW
 
 	var logs string
@@ -1486,11 +1490,9 @@ func (m *Manager) updateSpeakerCAs(deviceIP string, install []*x509.Certificate,
 		if stripped.UnpairedSentinel {
 			logs += "Warning: existing bundle had an unpaired AfterTouch sentinel; content after it was dropped along with the orphan. If anything legitimate was after the sentinel, restore from " + bundlePath + ".original.\n"
 		}
-	} else if bundleContent != "" && !strings.HasSuffix(bundleContent, "\n") {
-		bundleContent += "\n"
 	}
 
-	newBundleContent := bundleContent + labelledEntry(install)
+	newBundleContent := appendCAs(bundleContent, install)
 
 	// Pre-upload validation: catch construction-time bugs (mangled PEM,
 	// missing sentinel, etc.) before any SSH write. The live bundle is
@@ -2208,10 +2210,9 @@ func (m *Manager) revertCACert(client SSHClient, rwCmd string) string {
 
 		keep, _ := mergeCAs(labelledCAs(bundleContent), nil, m.isRevertedCA)
 
-		bundleContent = stripAfterTouchEntries(bundleContent).CleanedBundle
+		bundleContent = appendCAs(stripAfterTouchEntries(bundleContent).CleanedBundle, keep)
 
 		if len(keep) > 0 {
-			bundleContent += labelledEntry(keep)
 			logs += fmt.Sprintf("Keeping %d CA(s) of other AfterTouch instances\n", len(keep))
 		}
 
