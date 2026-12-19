@@ -44,6 +44,7 @@ type DNSDiscovery struct {
 	// Servers for Shutdown
 	udpServer *dns.Server
 	tcpServer *dns.Server
+	serving   sync.WaitGroup // running Serve calls
 
 	// Address for loop prevention
 	bindAddr string
@@ -536,13 +537,19 @@ func (d *DNSDiscovery) Listen(addr string) error {
 // Serve answers queries after Listen. It returns nil after Shutdown, and an
 // error when the UDP server stops for any other reason.
 func (d *DNSDiscovery) Serve() error {
-	d.mu.RLock()
-	udpServer, tcpServer := d.udpServer, d.tcpServer
-	d.mu.RUnlock()
+	d.mu.Lock()
 
+	udpServer, tcpServer := d.udpServer, d.tcpServer
 	if udpServer == nil {
+		d.mu.Unlock()
+
 		return nil // shut down before it began
 	}
+
+	d.serving.Add(1)
+	d.mu.Unlock()
+
+	defer d.serving.Done()
 
 	if tcpServer != nil {
 		go func() {
@@ -614,6 +621,10 @@ func (d *DNSDiscovery) Shutdown() error {
 			_ = tcpServer.Shutdown()
 			_ = tcpServer.Listener.Close()
 		}
+
+		// The library also closes the UDP socket when it stops serving. If it
+		// comes first, Close above returns before the port is free.
+		d.serving.Wait()
 	}()
 
 	select {
