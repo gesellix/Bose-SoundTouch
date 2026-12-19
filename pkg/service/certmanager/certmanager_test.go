@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -99,32 +100,18 @@ func TestCertificateManager(t *testing.T) {
 		t.Fatal("TLS config is nil")
 	}
 
-	if len(tlsConfig.Certificates) == 0 {
-		t.Fatal("TLS config has no certificates")
+	if served, certErr := tlsConfig.GetCertificate(nil); certErr != nil || served == nil {
+		t.Fatalf("TLS config serves no certificate: %v", certErr)
 	}
 
 	// Test certificate regeneration if domains change
 	newDomains := append(domains, "foo.local")
-	tlsConfig2, err := cm.GetServerTLSConfig(newDomains)
-	if err != nil {
+	if _, err := cm.GetServerTLSConfig(newDomains); err != nil {
 		t.Fatalf("Failed to get updated TLS config: %v", err)
 	}
-	if len(tlsConfig2.Certificates[0].Leaf.DNSNames) < 3 {
-		// Note: tls.LoadX509KeyPair doesn't populate Leaf by default.
-		// We should parse it manually or rely on the file existence/content.
-		certBytes, _ := os.ReadFile(cm.GetServerCertPEMPath())
-		block, _ := pem.Decode(certBytes)
-		cert, _ := x509.ParseCertificate(block.Bytes)
-		found := false
-		for _, d := range cert.DNSNames {
-			if d == "foo.local" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("Regenerated certificate does not contain new domain")
-		}
+
+	if !slices.Contains(cm.ServingCertificate().DNSNames, "foo.local") {
+		t.Errorf("Regenerated certificate does not contain new domain")
 	}
 }
 

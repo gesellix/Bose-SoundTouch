@@ -1987,6 +1987,9 @@ img.recent-source-icon { width: 20px; height: 20px; object-fit: contain; filter:
     color: var(--text);
     font-size: .85rem;
 }
+.announcement-warning {
+    border-color: #d9a400;
+}
 .announcement-dismiss {
     background: none;
     border: none;

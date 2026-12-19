@@ -192,6 +192,51 @@ func TestCertChain_ForeignChain_SuggestsOpenSSL(t *testing.T) {
 	}
 }
 
+func TestCertExpiryFinding(t *testing.T) {
+	now := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+
+	cases := []struct {
+		name      string
+		remaining time.Duration
+		want      Severity // "" = no finding
+	}{
+		{"plenty left", 60 * day, ""},
+		{"renewal due but still within its time", 20 * day, ""},
+		{"renewal overdue", 10 * day, SeverityWarning},
+		{"expired", -day, SeverityError},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := certExpiryFinding(&x509.Certificate{NotAfter: now.Add(c.remaining)}, "192.0.2.10:8443", "", now)
+
+			switch {
+			case c.want == "" && got != nil:
+				t.Errorf("expected no finding, got %+v", got)
+			case c.want != "" && (got == nil || got.Severity != c.want):
+				t.Errorf("expected severity %q, got %+v", c.want, got)
+			}
+		})
+	}
+}
+
+// An expired certificate from our own CA used to be reported as "expected".
+func TestCertChain_ExpiredOwnLeafIsAnError(t *testing.T) {
+	caTLS, ca := generateInternalCA(t)
+	leafTLS := generateLeafValidUntil(t, ca, caTLS.PrivateKey, time.Now().Add(-time.Minute))
+
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{leafTLS}}
+	srv.StartTLS()
+	defer srv.Close()
+
+	got := runCertChainCheck(srv.URL, "", func() *x509.Certificate { return ca })
+	if len(got) != 1 || got[0].Severity != SeverityError {
+		t.Fatalf("expected one error, got %+v", got)
+	}
+}
+
 func TestSplitHTTPSHostPort(t *testing.T) {
 	cases := []struct {
 		in, host, port string
@@ -238,7 +283,7 @@ func generateSelfSignedCert(t *testing.T) tls.Certificate {
 		Subject:      pkix.Name{CommonName: "aftertouch-test"},
 		Issuer:       pkix.Name{CommonName: "aftertouch-test"}, // self-signed
 		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotAfter:     time.Now().Add(90 * 24 * time.Hour),
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		DNSNames:     []string{"127.0.0.1"},
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
@@ -304,6 +349,12 @@ func generateInternalCA(t *testing.T) (tls.Certificate, *x509.Certificate) {
 func generateLeafSignedBy(t *testing.T, ca *x509.Certificate, caKey any) tls.Certificate {
 	t.Helper()
 
+	return generateLeafValidUntil(t, ca, caKey, time.Now().Add(90*24*time.Hour))
+}
+
+func generateLeafValidUntil(t *testing.T, ca *x509.Certificate, caKey any, notAfter time.Time) tls.Certificate {
+	t.Helper()
+
 	leafKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("leaf rsa key: %v", err)
@@ -313,7 +364,7 @@ func generateLeafSignedBy(t *testing.T, ca *x509.Certificate, caKey any) tls.Cer
 		SerialNumber: big.NewInt(42),
 		Subject:      pkix.Name{CommonName: "soundtouch", Organization: []string{"AfterTouch"}},
 		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotAfter:     notAfter,
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		DNSNames:     []string{"127.0.0.1"},
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

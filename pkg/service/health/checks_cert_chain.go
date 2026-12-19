@@ -14,6 +14,12 @@ import (
 // CheckIDCertChain is the registry id of the cert-chain probe.
 const CheckIDCertChain = "service_cert_chain"
 
+// ServerCertWarnThreshold is when an expiring server certificate
+// becomes a warning. AfterTouch renews its own certificate 30 days
+// ahead, so one this close to its end means the renewal isn't
+// working, or something else serves the certificate.
+const ServerCertWarnThreshold = 14 * 24 * time.Hour
+
 // RegisterCertChainCheck registers a check that dials the
 // configured HTTPS endpoint and reports whether its certificate
 // chain validates against the system trust store. Three outcomes:
@@ -160,6 +166,10 @@ func runCertChainCheck(httpsURL, actualHTTPSPort string, caCertFn func() *x509.C
 		leaf.Subject.String(), leaf.Issuer.String(), dnsNames, leaf.NotAfter.Format("2006-01-02"),
 	)
 
+	if finding := certExpiryFinding(leaf, addr, chainContext, time.Now()); finding != nil {
+		return []Finding{*finding}
+	}
+
 	switch classifyLeaf(leaf, caCertFn) {
 	case leafFromOwnCA:
 		return []Finding{{
@@ -223,6 +233,31 @@ func splitHTTPSHostPort(raw string) (string, string) {
 	}
 
 	return host, port
+}
+
+// certExpiryFinding reports a served certificate that has expired or
+// is about to, whoever issued it, and returns nil otherwise.
+func certExpiryFinding(leaf *x509.Certificate, addr, chainContext string, now time.Time) *Finding {
+	remaining := leaf.NotAfter.Sub(now)
+	if remaining > ServerCertWarnThreshold {
+		return nil
+	}
+
+	severity := SeverityWarning
+	message := fmt.Sprintf("The HTTPS certificate on %s expires in %d day(s).", addr, daysRounded(remaining))
+
+	if remaining <= 0 {
+		severity = SeverityError
+		message = fmt.Sprintf("The HTTPS certificate on %s has expired. Speakers reject HTTPS connections to it.", addr)
+	}
+
+	return &Finding{
+		Severity: severity,
+		Message:  message,
+		Details: "AfterTouch renews its own certificate 30 days ahead. If it still serves an old one, check the service log for [TLS] messages and whether the certs directory is writable, and check the CA's own expiry on this page. " +
+			"If a reverse proxy serves AfterTouch's certificate files, reload the proxy. A certificate from elsewhere has to be renewed there. " +
+			chainContext,
+	}
 }
 
 // leafFromVerifyError extracts the offending certificate that

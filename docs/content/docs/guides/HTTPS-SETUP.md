@@ -25,6 +25,24 @@ The service includes a built-in HTTPS listener (default port `8443`) that presen
 
 ---
 
+## Certificate validity and renewal
+
+| Certificate | Valid for | Renewal |
+|---|---|---|
+| Server certificate (`server.crt`) | 1 year | Automatic, 30 days before it expires. No restart, and nothing to do on the speakers. |
+| Root CA (`ca.crt`) | 10 years | Manual, because every speaker has to trust the new one. |
+
+AfterTouch shows a notice in the player and the admin area when you have to act:
+
+- **The Root CA expires within 30 days, or has expired.** Stop the service, move `ca.crt` and `ca.key` out of `data/certs/`, and start it again. AfterTouch then creates a new CA and a matching server certificate. Afterwards install the new CA on every speaker, with the CA trust step in the admin area or with `soundtouch-cli --host=<speaker-ip> setup install-ca --service-url=<service-url>`. HTTPS from a speaker fails until it has the new CA.
+- **The server certificate expires within 14 days, or has expired.** The automatic renewal didn't work. Look for `[TLS]` lines in the service log, and check that `data/certs/` is writable.
+
+The Health tab shows the details for both.
+
+If you replaced `server.crt` and `server.key` with your own certificate, AfterTouch doesn't renew it, but still shows the notice. If a reverse proxy reads these files, reload the proxy after a renewal.
+
+---
+
 ## CA trust installation (via web UI)
 
 The migration flow in the web UI includes a CA trust step that:

@@ -734,6 +734,7 @@ func main() {
 				}
 
 				startHTTPSServer(config.httpsAddr, r, tlsConfig, config.httpsServerURL)
+				startServerCertificateRenewal(cm, config.domains)
 
 				runHTTPSPreflight(config.httpsServerURL, config.serverURL, config.dnsEnabled, server.ResolveServerURLIPForPreflight)
 			}()
@@ -1480,6 +1481,39 @@ func initCertificateManager(dataDir, hostname string) *certmanager.CertificateMa
 	}
 
 	return cm
+}
+
+// serverCertCheckInterval is short compared to the 30 days a renewal has time
+// for, because a speaker running the service may only get its clock set some
+// time after boot. A check reads three small files.
+const serverCertCheckInterval = time.Hour
+
+// startServerCertificateRenewal keeps the HTTPS certificate valid in a service
+// that runs for months. The new certificate is served without a restart.
+func startServerCertificateRenewal(cm *certmanager.CertificateManager, domains []string) {
+	go func() {
+		lastError := ""
+
+		for {
+			time.Sleep(serverCertCheckInterval)
+
+			renewed, err := cm.EnsureServerCertificate(domains)
+
+			switch {
+			case err == nil:
+				lastError = ""
+			case err.Error() != lastError:
+				lastError = err.Error()
+
+				log.Printf("[TLS] Failed to renew the server certificate, will retry: %v", err)
+			}
+
+			if renewed {
+				log.Printf("[TLS] Server certificate renewed, valid until %s",
+					cm.ServingCertificate().NotAfter.UTC().Format("2006-01-02"))
+			}
+		}
+	}()
 }
 
 func startDeviceDiscovery(server *handlers.Server) {
@@ -2428,33 +2462,6 @@ func setupRouter(server *handlers.Server, stockholmHandler *stockholm.Handler, w
 }
 
 func startHTTPSServer(httpsAddr string, r http.Handler, tlsConfig *tls.Config, httpsServerURL string) {
-	// Add custom error logging and connection state tracking
-	tlsConfig.GetCertificate = func(clientHello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		// log.Printf("[TLS] Certificate request for ServerName: %s", clientHello.ServerName)
-
-		// Use the default certificate selection logic
-		for _, cert := range tlsConfig.Certificates {
-			if cert.Leaf != nil {
-				for _, name := range cert.Leaf.DNSNames {
-					if matchesDomain(name, clientHello.ServerName) {
-						// log.Printf("[TLS] ✅ Serving certificate for %s (matched %s)", clientHello.ServerName, name)
-						return &cert, nil
-					}
-				}
-			}
-		}
-
-		// If no specific match, return the first certificate and log it
-		if len(tlsConfig.Certificates) > 0 {
-			// log.Printf("[TLS] ⚠️ No exact match for %s, using default certificate", clientHello.ServerName)
-			return &tlsConfig.Certificates[0], nil
-		}
-
-		log.Printf("[TLS] ❌ No certificate available for %s", sanitizeLog(clientHello.ServerName))
-
-		return nil, fmt.Errorf("no certificate available for %s", clientHello.ServerName)
-	}
-
 	httpsServer := &http.Server{
 		Addr:      httpsAddr,
 		Handler:   r,
@@ -2527,35 +2534,6 @@ func runHTTPSPreflight(httpsServerURL, serverURL string, dnsEnabled bool, resolv
 	}
 
 	log.Print(guidance)
-}
-
-// matchesDomain checks if a certificate domain (which may be a wildcard) matches a server name
-func matchesDomain(certDomain, serverName string) bool {
-	if certDomain == serverName {
-		return true
-	}
-
-	// Handle wildcard certificates (only at the beginning of a label)
-	if strings.HasPrefix(certDomain, "*.") {
-		certBase := certDomain[2:] // Remove "*."
-
-		// For *.api.bose.io to match events.api.bose.io but not test.content.api.bose.io
-		// We need to ensure only one label is replaced by the wildcard
-		if strings.HasSuffix(serverName, "."+certBase) {
-			// Count dots to ensure we're not matching too many levels
-			serverPrefix := strings.TrimSuffix(serverName, "."+certBase)
-			if !strings.Contains(serverPrefix, ".") {
-				return true
-			}
-		}
-
-		// Also match the base domain (e.g., api.bose.io matches *.api.bose.io)
-		if serverName == certBase {
-			return true
-		}
-	}
-
-	return false
 }
 
 // loggingTLSListener wraps a TLS listener to log connection attempts and handshake failures
