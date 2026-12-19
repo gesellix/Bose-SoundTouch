@@ -14,8 +14,11 @@ const CheckIDCACertExpiry = "ca_cert_expiry"
 // CA-expiry thresholds. Tunable here rather than per-deployment
 // because the consequence of a missed warning is the same
 // everywhere: leaves issued by the CA will be rejected.
+//
+// CAExpiryWarnThreshold is also when the notice outside the Health
+// tab appears (see announcements in pkg/service/handlers).
 const (
-	caExpiryWarnThreshold     = 30 * 24 * time.Hour
+	CAExpiryWarnThreshold     = 30 * 24 * time.Hour
 	caExpiryInfoThreshold     = 90 * 24 * time.Hour
 	caExpiryRecentlyValidated = 365 * 24 * time.Hour
 )
@@ -80,7 +83,7 @@ func runCACertExpiryCheck(caCertFn func() *x509.Certificate, caCertPathFn CACert
 			"Speakers will reject any leaf signed by this CA. Regenerate now: stop the service, remove the CA files, restart so EnsureCA reissues, then run setup install-ca against every paired speaker.",
 			cert, caCertPathFn,
 		)}
-	case remaining <= caExpiryWarnThreshold:
+	case remaining <= CAExpiryWarnThreshold:
 		return []Finding{caExpiryFinding(SeverityWarning,
 			fmt.Sprintf("AfterTouch CA cert expires in %d day(s) (on %s).", daysRounded(remaining), expiresAt),
 			"Plan a regeneration. Every paired speaker will need setup install-ca again after, since their stored trust anchor won't cover the new leaves.",

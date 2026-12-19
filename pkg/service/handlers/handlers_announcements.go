@@ -121,6 +121,8 @@ var announcements = []Announcement{
 			return "update-available-" + s.UpdateCheckResult().LatestVersion
 		},
 	},
+	certExpiryAnnouncement("ca-cert-expiry", caExpiryNotice),
+	certExpiryAnnouncement("server-cert-expiry", serverCertExpiryNotice),
 }
 
 // announcementDTO is the JSON shape returned by HandleListAnnouncements —
