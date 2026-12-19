@@ -122,7 +122,7 @@ this is enough on its own:
 
 - The service automatically issues a new leaf certificate for that hostname
   under the CA you copied (the existing cert only gets regenerated when it
-  doesn't already cover the requested address).
+  doesn't already cover the requested address, or is about to expire).
 - Every already-migrated speaker keeps using the exact same address and
   keeps trusting the same CA, so no re-migration is needed.
 
@@ -152,10 +152,14 @@ ports, so they need the same re-migration even when the hostname stays:
 Since you copied `certs/` in Step 2, the CA your speakers already trust is
 the same one the new host is using, so the certificate side of migration
 should show as already trusted: you're only re-pointing the address, not
-re-installing a new root of trust. If you skipped copying `certs/`, the
+re-installing a new root of trust. If you want a new CA on the new host anyway,
+[replace it with the button](HTTPS-SETUP.md#replacing-the-root-ca) once the
+speakers are connected to it. If you skipped copying `certs/`, the
 migration wizard's CA check compares the actual certificate, not just a
 label, so it will correctly detect the mismatch and reinstall the CA as
-part of this same re-migration.
+part of this same re-migration. The CA of the old host then stays on the
+speaker, because it could belong to another AfterTouch that is still in use.
+Remove it on the Migration tab, or with `soundtouch-cli setup remove-ca`.
 
 Settings alone never reaches an already-migrated speaker; see
 [Changing Target Domain doesn't change what a speaker actually

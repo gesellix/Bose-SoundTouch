@@ -833,6 +833,8 @@ find data/stats/ -name "*.json" -mtime +90 -delete
 - `GET /setup/summary/{deviceIP}`: Get a detailed migration readiness summary.
 - `POST /setup/migrate/{deviceIP}`: Migrate a device using the specified method (XML or DNS).
 - `GET /setup/ca.crt`: Download the Root CA certificate for manual installation.
+- `POST /setup/trust-ca/{deviceId}`: Install the Root CA on a speaker.
+- `DELETE /setup/speaker-cas/{deviceId}/{fingerprint}`: Remove an AfterTouch CA from a speaker. The summary lists them in `aftertouch_cas`.
 
 #### `GET /setup/interactions`
 Lists recorded interactions with optional filtering.

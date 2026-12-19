@@ -206,7 +206,7 @@ Three rows tell you the speaker's current state at a glance:
 - **Migration State** — three orthogonal axes:
   - *URL Configuration* — original Bose URLs or AfterTouch URLs (with a special "intercepted via DNS" verdict when the resolv.conf hook is doing the redirect).
   - *DNS Interception* — none, `/etc/resolv.conf` hook active, or the address of another server if the hook points to a different AfterTouch.
-  - *CA / TLS* — local root CA installed on the device, with `Trust CA Now` and `Download CA cert` actions inline.
+  - *CA / TLS* — local root CA installed on the device, with `Trust CA Now` and `Download CA cert` actions inline. Below, it lists the AfterTouch CAs on the speaker, also those of other instances, each with a *Remove* button. See [More than one AfterTouch](HTTPS-SETUP.md#more-than-one-aftertouch).
 - **Preconditions** — `remote_services` persistence, account pairing state, and XML config backup presence.
 
 ### The Plan card — the happy path

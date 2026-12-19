@@ -1401,7 +1401,9 @@ soundtouch-cli --host <device> setup install-ca --service-url https://192.0.2.10
 `--auth` (`user:pass`) supplies basic-auth credentials up front; omit it to
 be prompted interactively if the endpoint returns 401.
 
-CAs of other AfterTouch instances stay on the speaker.
+CAs of other AfterTouch instances stay on the speaker. To replace AfterTouch's
+own CA everywhere, use the button in the web UI, see
+[Replacing the Root CA](HTTPS-SETUP.md#replacing-the-root-ca).
 
 #### `setup list-cas`
 
@@ -1518,7 +1520,9 @@ firmware.
 Read-only status probe across every migration axis (transports, URL
 configuration, DNS interception, CA/TLS, pairing) — doubles as a preflight
 check before applying changes and a verification step afterward. Exits
-non-zero if nothing reports migrated, so it's usable as a CI gate.
+non-zero if nothing reports migrated, so it's usable as a CI gate. A speaker
+whose DNS points to another AfterTouch doesn't count as migrated; the output
+shows the address it uses instead.
 
 ```bash
 soundtouch-cli --host <device> setup verify --service-url http://192.0.2.10:8000
