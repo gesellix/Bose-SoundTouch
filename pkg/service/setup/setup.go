@@ -103,6 +103,12 @@ type MigrationSummary struct {
 	HostsMigrated  bool `json:"hosts_migrated"`
 	ResolvMigrated bool `json:"resolv_migrated"`
 	TelnetMigrated bool `json:"telnet_migrated"`
+	// InterceptedBy is the address of another server, probably another
+	// AfterTouch, that the speaker's DNS hook or /etc/hosts points to.
+	InterceptedBy string `json:"intercepted_by,omitempty"`
+	// targetIP is this AfterTouch's address as the speaker sees it. Empty if
+	// the speaker couldn't look it up.
+	targetIP string
 	// IsPaired reports whether the device's live :8090/info advertises a
 	// non-empty margeAccountUUID. Surfaced separately so the wizard can
 	// flag pairing as a precondition independently of the URL flip.
@@ -470,6 +476,8 @@ func (m *Manager) populatePlannedNetworkConfig(summary *MigrationSummary, _, tar
 			// meaningful sense; leave it empty.
 			summary.ResolveIPSource = ""
 		}
+
+		summary.targetIP = hostIP
 	case errors.Is(resolveErr, ErrResolvedFromServiceOnly):
 		summary.ResolveIPSource = "service"
 		// Sentinel-tagged errors are informational — the resolved IP
@@ -575,8 +583,10 @@ func (m *Manager) checkIsMigrated(summary *MigrationSummary, deviceIP string) {
 	if summary.SSHSuccess {
 		client := m.NewSSH(deviceIP)
 		summary.XMLMigrated = m.isXMLMigrated(summary)
-		summary.HostsMigrated = m.isHostsMigrated(client, summary)
-		summary.ResolvMigrated = m.isResolvConfMigrated(client, summary)
+
+		hosts, _ := client.Run("cat /etc/hosts")
+		_, hookErr := client.Run("[ -f /mnt/nv/aftertouch.resolv.conf ]")
+		m.checkInterception(summary, hosts, hookErr == nil)
 	}
 
 	summary.IsMigrated = summary.TelnetMigrated ||
@@ -627,67 +637,6 @@ func (m *Manager) isXMLMigrated(summary *MigrationSummary) bool {
 		strings.Contains(summary.ParsedCurrentConfig.StatsServerUrl, targetHost) ||
 		strings.Contains(summary.ParsedCurrentConfig.SwUpdateUrl, targetHost) ||
 		strings.Contains(summary.ParsedCurrentConfig.BmxRegistryUrl, targetHost)
-}
-
-// isHostsMigrated checks if /etc/hosts contains Bose domain redirections and CA is trusted.
-func (m *Manager) isHostsMigrated(client SSHClient, summary *MigrationSummary) bool {
-	hostsContent, err := client.Run("cat /etc/hosts")
-	if err != nil {
-		return false
-	}
-
-	boseDomains := []string{
-		"streaming.bose.com",
-		"updates.bose.com",
-		"stats.bose.com",
-		"bmx.bose.com",
-	}
-	for _, domain := range boseDomains {
-		if strings.Contains(hostsContent, domain) && summary.CACertTrusted {
-			return true
-		}
-	}
-
-	return false
-}
-
-// isResolvConfMigrated checks for Aftertouch DNS migration signals and CA trust.
-func (m *Manager) isResolvConfMigrated(client SSHClient, summary *MigrationSummary) bool {
-	// Hook file present
-	if _, err := client.Run("[ -f /mnt/nv/aftertouch.resolv.conf ]"); err == nil {
-		return summary.CACertTrusted
-	}
-
-	if summary.CurrentResolvConf == "" {
-		return false
-	}
-
-	// Marker comment present
-	if strings.Contains(summary.CurrentResolvConf, "# Priority nameserver for Bose service redirection") && summary.CACertTrusted {
-		return true
-	}
-
-	// Match hostname or resolved IP
-	parsedTarget, err := url.Parse(m.ServerURL)
-	if err != nil {
-		return false
-	}
-
-	targetHost := parsedTarget.Hostname()
-	if targetHost == "" {
-		return false
-	}
-
-	if strings.Contains(summary.CurrentResolvConf, targetHost) && summary.CACertTrusted {
-		return true
-	}
-
-	resolvedIP, _ := m.resolveIP(targetHost, client)
-	if resolvedIP != "" && strings.Contains(summary.CurrentResolvConf, resolvedIP) && summary.CACertTrusted {
-		return true
-	}
-
-	return false
 }
 
 // populateDeviceInfo fills in device information from datastore and live info

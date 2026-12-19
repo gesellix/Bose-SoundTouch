@@ -1555,6 +1555,11 @@ func renderMigrationSummary(deviceIP, serviceURL string, s *setup.MigrationSumma
 	fmt.Printf("  %s xml     (SoundTouchSdkPrivateCfg.xml on disk)\n", checkmark(s.XMLMigrated))
 	fmt.Printf("  %s hosts   (/etc/hosts entries — deprecated)\n", checkmark(s.HostsMigrated))
 	fmt.Printf("  %s resolv  (/etc/resolv.conf via DHCP hook)\n", checkmark(s.ResolvMigrated))
+
+	if s.InterceptedBy != "" {
+		PrintWarning(fmt.Sprintf("The speaker sends Bose requests to %s, not to this AfterTouch", s.InterceptedBy))
+	}
+
 	fmt.Println()
 
 	if len(s.Warnings) > 0 {
@@ -1838,6 +1843,10 @@ func renderPlanState(deviceIP string, inspect *setup.InspectReport, summary *set
 		check(summary.IsPaired), check(summary.IsMigrated),
 		yesNo(summary.TelnetMigrated), yesNo(summary.XMLMigrated),
 		yesNo(summary.HostsMigrated), yesNo(summary.ResolvMigrated))
+
+	if summary.InterceptedBy != "" {
+		fmt.Printf("  [⚠] The speaker sends Bose requests to %s, not to this AfterTouch\n", summary.InterceptedBy)
+	}
 
 	if summary.RemoteServicesEnabled && !summary.RemoteServicesPersistent {
 		fmt.Println("  [⚠] remote_services   enabled but not persistent (will be lost on reboot)")
