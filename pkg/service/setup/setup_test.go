@@ -1052,7 +1052,7 @@ func TestTrustCACert_StripsMultipleStaleEntriesSilently(t *testing.T) {
 	// The uploaded bundle must contain exactly two sentinels (open +
 	// close) bracketing exactly one CERTIFICATE block, regardless of
 	// how many stale entries the input had.
-	if err := validateAfterTouchLabelBracketing(uploaded); err != nil {
+	if err := validateAfterTouchLabelBracketing(uploaded, 1); err != nil {
 		t.Errorf("uploaded bundle has malformed AfterTouch bracketing despite the cleanup: %v", err)
 	}
 

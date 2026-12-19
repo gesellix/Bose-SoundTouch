@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
@@ -108,10 +107,7 @@ type Server struct {
 	healthRegistry           *health.Registry
 	logBuf                   *logbuf.Buffer
 	expectedHosts            []string
-	ownCACache               struct {
-		once sync.Once
-		cert *x509.Certificate
-	}
+	caRotation               sync.Mutex // held while the CA is being replaced, see ca_rotation.go
 }
 
 // RequestSnapshot represents an immutable snapshot of an HTTP request.
@@ -198,7 +194,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		s.actualHTTPSPort,
 		s.loadOwnCACert,
 	)
-	health.RegisterCACertExpiryCheck(s.healthRegistry, s.loadOwnCACert, s.ownCACertPath)
+	health.RegisterCACertExpiryCheck(s.healthRegistry, s.loadOwnCACert, s.ownCACertPath, s.caRotationPending)
 	health.RegisterTestPlaybackCheck(s.healthRegistry, ds, func() string {
 		serverURL, _ := s.GetSettings()
 		return serverURL
@@ -217,7 +213,7 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 	health.RegisterDefaultAccountNonBoseDevicesCheck(s.healthRegistry, ds)
 	health.RegisterSpeakerCABundleCheck(s.healthRegistry, ds, func(deviceIP string) (string, string, bool) {
 		return s.sm.ProbeCABundles(deviceIP)
-	})
+	}, s.loadOwnCACert)
 	health.RegisterSpeakerClockCheck(s.healthRegistry, ds, func(ip string) (int64, int64, bool) {
 		cfg := client.DefaultConfig()
 		cfg.Host = ip
@@ -296,6 +292,13 @@ func NewServer(ds *datastore.DataStore, sm *setup.Manager, serverURL string, red
 		health.FixIDInjectCACert,
 		s.injectCACertFix,
 	)
+
+	// Without refresh: the result names speakers that need attention, and a
+	// refresh would wipe it.
+	s.healthRegistry.RegisterFixNoRefresh(health.CheckIDCACertExpiry, health.FixIDRotateCA,
+		func(health.Target) (string, error) { return s.rotateCA(false) })
+	s.healthRegistry.RegisterFixNoRefresh(health.CheckIDCACertExpiry, health.FixIDRotateCASkipUnreachable,
+		func(health.Target) (string, error) { return s.rotateCA(true) })
 	health.RegisterDNSSanityCheck(
 		s.healthRegistry,
 		s.GetDNSRunning,
@@ -539,39 +542,14 @@ func (s *Server) ownCACertPath() string {
 // configured or fails to parse — the caller falls back to a
 // Subject==Issuer heuristic in that case.
 //
-// The parse is cached in ownCACache so repeated Health polls
-// don't re-read the PEM. Restart-based config changes are
-// picked up because Server itself is reconstructed.
+// Read from disk each time, because the CA can be replaced at
+// runtime (see rotateCA) and this only serves page loads.
 func (s *Server) loadOwnCACert() *x509.Certificate {
-	s.ownCACache.once.Do(func() {
-		if s.sm == nil || s.sm.Crypto == nil {
-			return
-		}
+	if s.sm == nil || s.sm.Crypto == nil {
+		return nil
+	}
 
-		path := s.sm.Crypto.GetCACertPath()
-		if path == "" {
-			return
-		}
-
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return
-		}
-
-		block, _ := pem.Decode(data)
-		if block == nil {
-			return
-		}
-
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return
-		}
-
-		s.ownCACache.cert = cert
-	})
-
-	return s.ownCACache.cert
+	return s.sm.Crypto.CACert()
 }
 
 // ClientIPMiddleware returns a chi middleware that resolves the client IP into

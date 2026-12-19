@@ -82,8 +82,8 @@ func TestCAExpiry_WarningInsideThirtyDays(t *testing.T) {
 		t.Errorf("expected day count in message, got %q", got[0].Message)
 	}
 
-	if !strings.Contains(got[0].Details, "Plan a regeneration") {
-		t.Errorf("expected regen guidance in details, got %q", got[0].Details)
+	if fixes := got[0].QuickFixes; len(fixes) != 1 || fixes[0].ID != FixIDRotateCA {
+		t.Errorf("expected the button to replace the CA, got %+v", fixes)
 	}
 }
 

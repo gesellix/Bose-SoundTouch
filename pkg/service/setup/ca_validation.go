@@ -92,11 +92,11 @@ func validateCABundleBytes(bundle []byte) (int, error) {
 
 // validateAfterTouchLabelBracketing asserts the AfterTouch CALabel
 // sentinel appears exactly twice in bundle (open + close), and that
-// exactly one CERTIFICATE block sits between the two occurrences.
+// wantCerts CERTIFICATE blocks sit between the two occurrences.
 // Used as a post-upload check to detect transport truncation that
 // either drops the closing sentinel or drops the certificate body
 // between them.
-func validateAfterTouchLabelBracketing(bundle []byte) error {
+func validateAfterTouchLabelBracketing(bundle []byte, wantCerts int) error {
 	count := strings.Count(string(bundle), CALabel)
 	if count != 2 {
 		return fmt.Errorf("AfterTouch CA label %q appears %d times, want exactly 2 (open + close)", CALabel, count)
@@ -111,14 +111,14 @@ func validateAfterTouchLabelBracketing(bundle []byte) error {
 
 	bracketed := parts[1]
 
-	if strings.Count(bracketed, "-----BEGIN CERTIFICATE-----") != 1 {
-		return fmt.Errorf("expected exactly one BEGIN CERTIFICATE between AfterTouch CA labels, found %d",
-			strings.Count(bracketed, "-----BEGIN CERTIFICATE-----"))
+	if strings.Count(bracketed, "-----BEGIN CERTIFICATE-----") != wantCerts {
+		return fmt.Errorf("expected exactly %d BEGIN CERTIFICATE between AfterTouch CA labels, found %d",
+			wantCerts, strings.Count(bracketed, "-----BEGIN CERTIFICATE-----"))
 	}
 
-	if strings.Count(bracketed, "-----END CERTIFICATE-----") != 1 {
-		return fmt.Errorf("expected exactly one END CERTIFICATE between AfterTouch CA labels, found %d",
-			strings.Count(bracketed, "-----END CERTIFICATE-----"))
+	if strings.Count(bracketed, "-----END CERTIFICATE-----") != wantCerts {
+		return fmt.Errorf("expected exactly %d END CERTIFICATE between AfterTouch CA labels, found %d",
+			wantCerts, strings.Count(bracketed, "-----END CERTIFICATE-----"))
 	}
 
 	return nil

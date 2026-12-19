@@ -1,6 +1,7 @@
 package health
 
 import (
+	"crypto/x509"
 	"encoding/pem"
 	"fmt"
 	"strings"
@@ -37,12 +38,13 @@ func RegisterSpeakerCABundleCheck(
 	r *Registry,
 	ds *datastore.DataStore,
 	probeFn func(deviceIP string) (current, original string, sshOK bool),
+	ownCAFn func() *x509.Certificate,
 ) {
 	r.Register(Check{
 		ID:    CheckIDSpeakerCABundle,
 		Title: "Speaker CA bundle integrity",
 		Run: func() []Finding {
-			return runSpeakerCABundleCheck(ds, probeFn)
+			return runSpeakerCABundleCheck(ds, probeFn, ownCAFn)
 		},
 	})
 }
@@ -50,6 +52,7 @@ func RegisterSpeakerCABundleCheck(
 func runSpeakerCABundleCheck(
 	ds *datastore.DataStore,
 	probeFn func(deviceIP string) (current, original string, sshOK bool),
+	ownCAFn func() *x509.Certificate,
 ) []Finding {
 	if ds == nil {
 		return nil
@@ -61,6 +64,14 @@ func runSpeakerCABundleCheck(
 			Severity: SeverityError,
 			Message:  "Could not enumerate devices: " + err.Error(),
 		}}
+	}
+
+	ownCA := &x509.Certificate{}
+
+	if ownCAFn != nil {
+		if ca := ownCAFn(); ca != nil {
+			ownCA = ca
+		}
 	}
 
 	var findings []Finding
@@ -136,6 +147,28 @@ func runSpeakerCABundleCheck(
 					Label: "Install AfterTouch CA on speaker",
 					Confirm: fmt.Sprintf(
 						"This will inject the AfterTouch CA certificate into the CA bundle on speaker %s. SSH access is required.",
+						name,
+					),
+				}},
+			})
+
+			continue
+		}
+
+		// Check (3): it must be the CA in use, not one that was replaced since.
+		if _, trusted := pemDERSet(current)[string(ownCA.Raw)]; len(ownCA.Raw) > 0 && !trusted {
+			findings = append(findings, Finding{
+				Severity: SeverityWarning,
+				Target:   target,
+				Message:  fmt.Sprintf("Device %s: the speaker trusts a different AfterTouch CA than the one in use", name),
+				Details: "The CA was probably replaced while the speaker wasn't reachable. " +
+					"It rejects HTTPS connections to this AfterTouch. Use the fix to install the current CA, then restart the speaker. " +
+					"If the speaker belongs to another AfterTouch instance, remove it from this one instead.",
+				QuickFixes: []QuickFix{{
+					ID:    FixIDInjectCACert,
+					Label: "Install the current CA on speaker",
+					Confirm: fmt.Sprintf(
+						"This will replace the AfterTouch CA certificate in the CA bundle on speaker %s. SSH access is required.",
 						name,
 					),
 				}},

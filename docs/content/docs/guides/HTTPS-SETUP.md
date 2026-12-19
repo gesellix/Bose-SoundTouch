@@ -30,16 +30,31 @@ The service includes a built-in HTTPS listener (default port `8443`) that presen
 | Certificate | Valid for | Renewal |
 |---|---|---|
 | Server certificate (`server.crt`) | 1 year | Automatic, 30 days before it expires. No restart, and nothing to do on the speakers. |
-| Root CA (`ca.crt`) | 10 years | Manual, because every speaker has to trust the new one. |
+| Root CA (`ca.crt`) | 10 years | With a button, because it restarts the speakers. |
 
 AfterTouch shows a notice in the player and the admin area when you have to act:
 
-- **The Root CA expires within 30 days, or has expired.** Stop the service, move `ca.crt` and `ca.key` out of `data/certs/`, and start it again. AfterTouch then creates a new CA and a matching server certificate. Afterwards install the new CA on every speaker, with the CA trust step in the admin area or with `soundtouch-cli --host=<speaker-ip> setup install-ca --service-url=<service-url>`. HTTPS from a speaker fails until it has the new CA.
+- **The Root CA expires within 30 days, or has expired.** Replace it, see below.
 - **The server certificate expires within 14 days, or has expired.** The automatic renewal didn't work. Look for `[TLS]` lines in the service log, and check that `data/certs/` is writable.
 
 The Health tab shows the details for both.
 
 If you replaced `server.crt` and `server.key` with your own certificate, AfterTouch doesn't renew it, but still shows the notice. If a reverse proxy reads these files, reload the proxy after a renewal.
+
+### Replacing the Root CA
+
+Use **Settings → Replace CA on AfterTouch and all speakers**, or the button on the Health tab when the CA is about to expire. Switch all speakers on first, and make sure SSH is enabled on them. AfterTouch then:
+
+1. creates a new CA, and installs it on the speakers next to the current one
+2. switches its server certificate to the new CA
+3. restarts these speakers, which stops playback
+4. removes the old CA from the speakers a few minutes later
+
+Speakers that don't have the AfterTouch CA aren't touched.
+
+If a speaker can't be reached, AfterTouch stops after the first step, and everything keeps working with the current CA. Switch the speaker on and continue on the Health tab, or continue without it there. A skipped speaker rejects HTTPS connections to AfterTouch until it has the new CA. For 30 days, AfterTouch tries every hour to install it. Restart the speaker afterwards.
+
+Other clients that trust the CA, such as a browser or a separately running `soundtouch-player` with its own CA file, need the new `ca.crt` too.
 
 ---
 

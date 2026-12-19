@@ -167,7 +167,7 @@ func TestValidateAfterTouchLabelBracketing_HappyPath(t *testing.T) {
 		string(generatePEMCertificate(t, "aftertouch")) +
 		CALabel + "\n"
 
-	if err := validateAfterTouchLabelBracketing([]byte(body)); err != nil {
+	if err := validateAfterTouchLabelBracketing([]byte(body), 1); err != nil {
 		t.Errorf("happy-path bracketing rejected: %v", err)
 	}
 }
@@ -176,7 +176,7 @@ func TestValidateAfterTouchLabelBracketing_MissingClose(t *testing.T) {
 	body := CALabel + "\n" + string(generatePEMCertificate(t, "aftertouch"))
 	// One sentinel only.
 
-	err := validateAfterTouchLabelBracketing([]byte(body))
+	err := validateAfterTouchLabelBracketing([]byte(body), 1)
 	if err == nil {
 		t.Fatalf("missing-close bracketing accepted, want error")
 	}
@@ -190,7 +190,7 @@ func TestValidateAfterTouchLabelBracketing_ThreeOccurrencesRejected(t *testing.T
 	body := CALabel + "\n" + string(generatePEMCertificate(t, "a")) + CALabel + "\n" +
 		CALabel + "\n" + string(generatePEMCertificate(t, "b"))
 
-	if err := validateAfterTouchLabelBracketing([]byte(body)); err == nil {
+	if err := validateAfterTouchLabelBracketing([]byte(body), 1); err == nil {
 		t.Errorf("three-occurrence body accepted, want error")
 	}
 }
@@ -198,7 +198,7 @@ func TestValidateAfterTouchLabelBracketing_ThreeOccurrencesRejected(t *testing.T
 func TestValidateAfterTouchLabelBracketing_EmptyBetweenLabels(t *testing.T) {
 	body := CALabel + "\n" + CALabel + "\n"
 
-	err := validateAfterTouchLabelBracketing([]byte(body))
+	err := validateAfterTouchLabelBracketing([]byte(body), 1)
 	if err == nil {
 		t.Fatalf("empty-between-labels accepted, want error")
 	}

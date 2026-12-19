@@ -11,6 +11,16 @@ import (
 // check.
 const CheckIDCACertExpiry = "ca_cert_expiry"
 
+// Fixes that replace the CA, on AfterTouch and on the speakers.
+// FixIDRotateCA stops before the switch when a speaker can't be
+// reached; FixIDRotateCASkipUnreachable goes on without it.
+const (
+	FixIDRotateCA                = "rotate_ca"
+	FixIDRotateCASkipUnreachable = "rotate_ca_skip_unreachable"
+)
+
+const rotateCAConfirm = "This creates a new AfterTouch CA, installs it on all speakers that use the current one, and restarts those speakers. Playback stops. SSH access to the speakers is required."
+
 // CA-expiry thresholds. Tunable here rather than per-deployment
 // because the consequence of a missed warning is the same
 // everywhere: leaves issued by the CA will be rejected.
@@ -42,14 +52,31 @@ type CACertPathFunc func() string
 // caCertPathFn is used purely to render a remediation command
 // pointing at the actual on-disk path. Pass nil to skip the
 // path mention.
-func RegisterCACertExpiryCheck(r *Registry, caCertFn func() *x509.Certificate, caCertPathFn CACertPathFunc) {
+func RegisterCACertExpiryCheck(r *Registry, caCertFn func() *x509.Certificate, caCertPathFn CACertPathFunc, rotationPendingFn func() bool) {
 	r.Register(Check{
 		ID:    CheckIDCACertExpiry,
 		Title: "AfterTouch CA cert is not near expiry",
 		Run: func() []Finding {
-			return runCACertExpiryCheck(caCertFn, caCertPathFn, time.Now())
+			findings := runCACertExpiryCheck(caCertFn, caCertPathFn, time.Now())
+			if rotationPendingFn != nil && rotationPendingFn() {
+				findings = append(findings, rotationPendingFinding())
+			}
+
+			return findings
 		},
 	})
+}
+
+func rotationPendingFinding() Finding {
+	return Finding{
+		Severity: SeverityWarning,
+		Message:  "A new AfterTouch CA is prepared, but not in use yet.",
+		Details:  "At least one speaker couldn't be updated. Everything still works with the current CA. Switch the missing speakers on and make sure SSH is enabled, then continue. Without them, they reject HTTPS connections to AfterTouch until they have the new CA. AfterTouch installs it once it reaches them over SSH within 30 days.",
+		QuickFixes: []QuickFix{
+			{ID: FixIDRotateCA, Label: "Continue", Confirm: rotateCAConfirm},
+			{ID: FixIDRotateCASkipUnreachable, Label: "Continue without unreachable speakers", Confirm: rotateCAConfirm + " Speakers that can't be reached are skipped."},
+		},
+	}
 }
 
 func runCACertExpiryCheck(caCertFn func() *x509.Certificate, caCertPathFn CACertPathFunc, now time.Time) []Finding {
@@ -80,13 +107,13 @@ func runCACertExpiryCheck(caCertFn func() *x509.Certificate, caCertPathFn CACert
 	case remaining <= 0:
 		return []Finding{caExpiryFinding(SeverityError,
 			fmt.Sprintf("AfterTouch CA cert expired %d day(s) ago (on %s).", daysRounded(-remaining), expiresAt),
-			"Speakers will reject any leaf signed by this CA. Regenerate now: stop the service, remove the CA files, restart so EnsureCA reissues, then run setup install-ca against every paired speaker.",
+			"Speakers reject HTTPS connections to AfterTouch. Use the button to replace the CA here and on the speakers.",
 			cert, caCertPathFn,
 		)}
 	case remaining <= CAExpiryWarnThreshold:
 		return []Finding{caExpiryFinding(SeverityWarning,
 			fmt.Sprintf("AfterTouch CA cert expires in %d day(s) (on %s).", daysRounded(remaining), expiresAt),
-			"Plan a regeneration. Every paired speaker will need setup install-ca again after, since their stored trust anchor won't cover the new leaves.",
+			"Use the button to replace the CA here and on the speakers, while they are switched on.",
 			cert, caCertPathFn,
 		)}
 	case remaining <= caExpiryInfoThreshold:
@@ -123,15 +150,20 @@ func caExpiryFinding(severity Severity, message, details string, cert *x509.Cert
 	)
 
 	commands := []ManualCommand{{
-		Label:   "Regenerate (destructive — requires re-installing the CA on every speaker afterwards):",
+		Label:   "Or by hand (destructive — requires re-installing the CA on every speaker afterwards):",
 		Command: caRegenCommand(caCertPathFn),
 		Hint:    "Adjust the path to match your deployment if it differs. The service's EnsureCA() reissues a fresh CA at startup when the file is missing.",
 	}}
 
 	return Finding{
-		Severity:       severity,
-		Message:        message,
-		Details:        enrichedDetails,
+		Severity: severity,
+		Message:  message,
+		Details:  enrichedDetails,
+		QuickFixes: []QuickFix{{
+			ID:      FixIDRotateCA,
+			Label:   "Create a new CA and install it on all speakers",
+			Confirm: rotateCAConfirm,
+		}},
 		ManualCommands: commands,
 	}
 }

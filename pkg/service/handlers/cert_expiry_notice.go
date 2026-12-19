@@ -48,8 +48,8 @@ func (s *Server) servingCertificate() *x509.Certificate {
 	return s.sm.Crypto.ServingCertificate()
 }
 
-// caExpiryNotice covers AfterTouch's CA. It can't be renewed automatically,
-// because every speaker has to trust the new one.
+// caExpiryNotice covers AfterTouch's CA. It isn't replaced automatically,
+// because that restarts the speakers.
 func caExpiryNotice(ca, _ *x509.Certificate, now time.Time) certNotice {
 	if ca == nil || ca.NotAfter.Sub(now) > health.CAExpiryWarnThreshold {
 		return certNotice{}
@@ -59,13 +59,13 @@ func caExpiryNotice(ca, _ *x509.Certificate, now time.Time) certNotice {
 
 	if !now.Before(ca.NotAfter) {
 		return certNotice{
-			message:       fmt.Sprintf("The AfterTouch CA certificate expired on %s. Speakers reject HTTPS connections until you create a new one and install it on each speaker.", date),
+			message:       fmt.Sprintf("The AfterTouch CA certificate expired on %s. Speakers reject HTTPS connections until it is replaced. The Health tab in the admin area has a button for that.", date),
 			dismissSuffix: "-expired-" + date,
 		}
 	}
 
 	return certNotice{
-		message:       fmt.Sprintf("The AfterTouch CA certificate expires on %s. Create a new one and install it on each speaker before then.", date),
+		message:       fmt.Sprintf("The AfterTouch CA certificate expires on %s. Replace it before then with the button on the Health tab in the admin area.", date),
 		dismissSuffix: "-soon-" + date,
 	}
 }

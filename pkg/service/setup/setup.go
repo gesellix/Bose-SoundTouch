@@ -2,6 +2,8 @@
 package setup
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -1357,6 +1359,50 @@ func (m *Manager) ProbeCABundles(deviceIP string) (current, original string, ssh
 		probe.SSHOK
 }
 
+// SpeakerCAs tells which CAs a speaker trusts.
+type SpeakerCAs struct {
+	// Reachable is false when the speaker couldn't be read over SSH.
+	Reachable bool
+	trusted   map[string]bool // DER of every certificate in the bundle
+	labelled  int             // number of certificates AfterTouch installed
+}
+
+// Trusts reports whether the CA is in the speaker's bundle. A nil ca is not.
+func (c SpeakerCAs) Trusts(ca *x509.Certificate) bool {
+	return ca != nil && c.trusted[string(ca.Raw)]
+}
+
+// Installed returns how many CAs AfterTouch installed on the speaker.
+func (c SpeakerCAs) Installed() int {
+	return c.labelled
+}
+
+// ReadSpeakerCAs reads the speaker's CA bundle over SSH.
+func (m *Manager) ReadSpeakerCAs(deviceIP string) SpeakerCAs {
+	bundle, _, sshOK := m.ProbeCABundles(deviceIP)
+
+	trusted := make(map[string]bool)
+
+	for rest := []byte(bundle); ; {
+		var block *pem.Block
+
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+
+		trusted[string(block.Bytes)] = true
+	}
+
+	const begin = "-----BEGIN CERTIFICATE-----"
+
+	return SpeakerCAs{
+		Reachable: sshOK,
+		trusted:   trusted,
+		labelled:  strings.Count(bundle, begin) - strings.Count(stripAfterTouchEntries(bundle).CleanedBundle, begin),
+	}
+}
+
 // RestoreCABundleFromOriginal copies the .original factory backup over the
 // live ca-bundle.crt on the speaker. It is called by the health-check fix
 // executor when check (1) — "original certs are contained in current bundle"
@@ -1410,6 +1456,9 @@ func (m *Manager) TrustCACert(deviceIP string) (string, error) {
 // cert bytes come from the caller — used by the remote CLI which fetches
 // /setup/ca.crt over HTTP and never touches Manager.Crypto.
 //
+// It replaces whatever AfterTouch CA the speaker had. While the CA is being
+// replaced, caCertPEM holds both the old and the new one.
+//
 // The write path is two-phase to keep the live bundle never half-written:
 //
 //  1. Upload the modified bundle to <bundlePath>.aftertouch.tmp (a sibling
@@ -1426,7 +1475,8 @@ func (m *Manager) TrustCACert(deviceIP string) (string, error) {
 // primary safety net for our own writes. See issue #262 for the original
 // failure-mode reporter.
 func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (string, error) {
-	if !strings.Contains(string(caCertPEM), "BEGIN CERTIFICATE") {
+	certCount := strings.Count(string(caCertPEM), "-----BEGIN CERTIFICATE-----")
+	if certCount == 0 {
 		return "", fmt.Errorf("CA payload does not contain a PEM certificate")
 	}
 
@@ -1486,7 +1536,7 @@ func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (strin
 		return logs, fmt.Errorf("constructed bundle failed validation, live bundle untouched: %w", vErr)
 	}
 
-	if vErr := validateAfterTouchLabelBracketing([]byte(newBundleContent)); vErr != nil {
+	if vErr := validateAfterTouchLabelBracketing([]byte(newBundleContent), certCount); vErr != nil {
 		return logs, fmt.Errorf("constructed bundle has malformed AfterTouch sentinel, live bundle untouched: %w", vErr)
 	}
 
@@ -1511,7 +1561,7 @@ func (m *Manager) TrustCACertFromBytes(deviceIP string, caCertPEM []byte) (strin
 		return logs, fmt.Errorf("verification of %s failed (post-upload PEM parse), live bundle untouched: %w", tmpPath, vErr)
 	}
 
-	if vErr := validateAfterTouchLabelBracketing([]byte(verifyContent)); vErr != nil {
+	if vErr := validateAfterTouchLabelBracketing([]byte(verifyContent), certCount); vErr != nil {
 		_, _ = client.Run(fmt.Sprintf("rm -f %s", tmpPath))
 		return logs, fmt.Errorf("verification of %s failed (post-upload sentinel bracketing), live bundle untouched: %w", tmpPath, vErr)
 	}

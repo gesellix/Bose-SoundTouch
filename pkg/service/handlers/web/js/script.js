@@ -4925,6 +4925,14 @@ function severityBadge(severity) {
     return span;
 }
 
+// rotateCA is the Settings-page entry to the fix the Health tab offers when the
+// CA is about to expire.
+function rotateCA(button) {
+    return runQuickFix("ca_cert_expiry", "rotate_ca", {},
+        "This creates a new AfterTouch CA, installs it on all speakers that use the current one, and restarts those speakers. Playback stops. SSH access to the speakers is required.",
+        button);
+}
+
 async function runQuickFix(checkId, fixId, target, confirmMsg, button) {
     if (confirmMsg && !window.confirm(confirmMsg)) return;
 

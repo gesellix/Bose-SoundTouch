@@ -591,6 +591,15 @@
                     <button type="button">Download CA Certificate</button>
                 </a>
             </div>
+            <div style="margin-top: 12px; font-size: 0.9em; color: #555; max-width: 600px">
+                The CA is valid for 10 years, and AfterTouch tells you when it
+                is about to expire. You can also replace it at any time.
+                Imported copies on other clients have to be replaced by hand.
+            </div>
+            <div style="margin-top: 8px">
+                <button type="button" onclick="rotateCA(this)">Replace CA on AfterTouch and all speakers</button>
+                <span class="health-fix-status" style="margin-left: 10px; font-size: 0.85em"></span>
+            </div>
         </div>
 
         <div style="margin-bottom: 20px">
