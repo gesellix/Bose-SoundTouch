@@ -30,6 +30,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -56,11 +57,72 @@ type manifest struct {
 	Shots []shot `json:"shots"`
 }
 
+// cleanup removes what shouldn't end up in the documentation from a page.
+type cleanup struct {
+	Hide    []string    `json:"hide"`
+	Replace [][2]string `json:"replace"`
+}
+
+// cleanupJS returns the texts that are still there after the replacement.
+const cleanupJS = `(({hide, replace}) => {
+	for (const selector of hide || []) {
+		for (const el of document.querySelectorAll(selector)) el.style.display = "none";
+	}
+
+	const left = [];
+	for (const [from, to] of replace || []) {
+		const pattern = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+		while (walker.nextNode()) walker.currentNode.data = walker.currentNode.data.replace(pattern, () => to);
+		for (const el of document.querySelectorAll("input, textarea")) el.value = el.value.replace(pattern, () => to);
+
+		const shown = [document.body.innerText, ...Array.from(document.querySelectorAll("input, textarea"), el => el.value)];
+		if (shown.some(text => text.toLowerCase().includes(from.toLowerCase()))) left.push(from);
+	}
+
+	return left;
+})(%s)`
+
+func (c cleanup) apply(ctx context.Context) error {
+	arg, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+
+	left, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](fmt.Sprintf(cleanupJS, arg)))
+	if err != nil {
+		return fmt.Errorf("clean up the page: %w", err)
+	}
+
+	if len(left) > 0 {
+		return fmt.Errorf("the page still shows %q", left)
+	}
+
+	return nil
+}
+
 func main() {
 	base := flag.String("base", "http://localhost:8000", "service base URL")
 	manifestPath := flag.String("manifest", "scripts/screenshots/manifest.json", "path to shot manifest JSON")
 	outDir := flag.String("out", "docs/images", "output directory for PNGs")
 	timeoutSec := flag.Int("timeout", 30, "per-shot timeout (seconds)")
+
+	var clean cleanup
+
+	flag.Func("hide", "CSS selector of elements to hide (repeatable)", func(s string) error {
+		clean.Hide = append(clean.Hide, s)
+		return nil
+	})
+	flag.Func("replace", "old=new, replaces text such as the local host name, ignoring case (repeatable)", func(s string) error {
+		from, to, ok := strings.Cut(s, "=")
+		if !ok || from == "" {
+			return fmt.Errorf("want old=new, got %q", s)
+		}
+
+		clean.Replace = append(clean.Replace, [2]string{from, to})
+
+		return nil
+	})
 	flag.Parse()
 
 	m, err := readManifest(*manifestPath)
@@ -92,7 +154,7 @@ func main() {
 	for _, sh := range m.Shots {
 		log.Printf("capturing %s", sh.Name)
 
-		if err := capture(browserCtx, *base, *outDir, sh, time.Duration(*timeoutSec)*time.Second); err != nil {
+		if err := capture(browserCtx, *base, *outDir, sh, clean, time.Duration(*timeoutSec)*time.Second); err != nil {
 			log.Printf("  failed: %v", err)
 
 			failed++
@@ -122,7 +184,7 @@ func readManifest(path string) (*manifest, error) {
 	return &m, nil
 }
 
-func capture(parent context.Context, baseURL, outDir string, sh shot, timeout time.Duration) error {
+func capture(parent context.Context, baseURL, outDir string, sh shot, clean cleanup, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
@@ -179,6 +241,10 @@ func capture(parent context.Context, baseURL, outDir string, sh shot, timeout ti
 
 	if err := chromedp.Do(tabCtx, actions...); err != nil {
 		return fmt.Errorf("chromedp: %w", err)
+	}
+
+	if err := clean.apply(tabCtx); err != nil {
+		return err
 	}
 
 	buf, err := chromedp.Run(tabCtx, chromedp.FullScreenshot(100))

@@ -97,6 +97,9 @@ echo "==> capturing screenshots into $OUT_DIR"
 "$LOG_DIR/screenshots" \
     --base "http://127.0.0.1:$SERVICE_PORT" \
     --manifest scripts/screenshots/manifest.json \
+    --hide "#announcements-banner" \
+    --replace "$DATA_DIR=/app/data" \
+    --replace "$(hostname)=aftertouch" \
     --out "$OUT_DIR"
 
 echo "==> done"
