@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -29,17 +30,28 @@ func newDNSTestServer(t *testing.T, serverURL string) (http.Handler, *Server) {
 	return r, s
 }
 
-// freeDNSPort returns an address that is free for UDP and TCP.
+// freeDNSPort returns a free address below the ports that systems hand out on their
+// own. Otherwise, another process could take the port while a test restarts the
+// DNS server.
 func freeDNSPort(t *testing.T) string {
 	t.Helper()
 
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	for range 100 {
+		addr := fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(10000))
 
-	return conn.LocalAddr().String()
+		conn, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			continue
+		}
+
+		_ = conn.Close()
+
+		return addr
+	}
+
+	t.Fatal("no free port")
+
+	return ""
 }
 
 func waitForDNS(t *testing.T, s *Server, want bool) {
