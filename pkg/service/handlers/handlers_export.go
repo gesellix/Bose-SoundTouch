@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"crypto/tls"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"io/fs"
@@ -26,7 +25,6 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/service/setup"
 	"github.com/gesellix/bose-soundtouch/pkg/speaker"
 	speakerssh "github.com/gesellix/bose-soundtouch/pkg/ssh"
-	"github.com/gesellix/bose-soundtouch/pkg/telnet"
 )
 
 // diagnosticReport is the structured summary included as diagnostic.json
@@ -54,11 +52,11 @@ type deviceDiagnostic struct {
 }
 
 // redirectConfig captures where a speaker is configured to send its
-// marge/BMX/streaming traffic, and how AfterTouch obtained that config. The
-// URLs come from the on-device SoundTouchSdkPrivateCfg.xml (via SSH) or, when
-// SSH is unavailable, from `getpdo CurrentSystemConfiguration` over telnet.
+// marge/BMX/streaming traffic, and how AfterTouch obtained that config: from
+// `getpdo CurrentSystemConfiguration` over telnet, or from the config files on
+// the speaker over SSH if telnet is unavailable.
 // A speaker reachable only via telnet was, by elimination, migrated with the
-// telnet method — the xml/hosts/resolv methods all require SSH.
+// telnet method: the xml/hosts/resolv methods all require SSH.
 type redirectConfig struct {
 	Source                  string `json:"source"` // "ssh" | "telnet" | "none"
 	SSHReachable            bool   `json:"ssh_reachable"`
@@ -331,10 +329,10 @@ var speakerSSHPaths = []string{
 	// source types won't activate after an in-place migration.
 	speaker.SourcesFileLocation,
 	// Redirection-relevant state: where the speaker resolves Bose hostnames
-	// and what it had before migration. (The live marge/BMX URL config in
-	// SoundTouchSdkPrivateCfg.xml is handled by collectSpeakerRedirectConfig,
-	// which also parses it and has a telnet fallback; its .original backup is
-	// a plain raw pull here, showing the pre-migration Bose URLs.)
+	// and what it had before migration. The URLs in use are determined by
+	// collectSpeakerRedirectConfig.
+	setup.SoundTouchSdkPrivateCfgPath,                    // factory URLs, or those of the xml method
+	setup.OverrideSdkPrivateCfgPath,                      // URLs changed over telnet, they win
 	"/opt/Bose/etc/SoundTouchSdkPrivateCfg.xml.original", // pre-migration URL config backup
 	"/etc/hosts",                // deprecated hosts-migration redirect or manual edits
 	"/etc/hosts.original",       // factory backup, if the hosts method was ever used
@@ -503,35 +501,12 @@ func sshReachable(ip string) bool {
 	return true
 }
 
-// readTelnetSystemConfig reads the live URL set from the speaker's diagnostic
-// shell (port 17000) via `getpdo CurrentSystemConfiguration`. Returns the raw
-// reply and true on success.
-func readTelnetSystemConfig(ip string) (string, bool) {
-	t := telnet.NewClient(ip)
-	if err := t.Dial(); err != nil {
-		return "", false
-	}
-
-	defer func() { _ = t.Close() }()
-
-	_, _ = t.Probe()
-
-	resp, err := t.SendCommand("getpdo CurrentSystemConfiguration")
-	if err != nil || strings.TrimSpace(resp) == "" {
-		return "", false
-	}
-
-	return resp, true
-}
-
 // collectSpeakerRedirectConfig determines, per speaker, where it is configured
-// to send marge/BMX/streaming traffic — the data that decides whether a
+// to send marge/BMX/streaming traffic: the data that decides whether a
 // TuneIn/RadioBrowser select reaches AfterTouch or escapes to the dead Bose
-// cloud. It prefers the persisted SoundTouchSdkPrivateCfg.xml over SSH; when
-// SSH is unavailable it falls back to `getpdo CurrentSystemConfiguration` over
-// telnet (the same channel the telnet migration uses). Raw artifacts are
-// written into the archive; parsed URLs + provenance are returned keyed by
-// device ID for inclusion in diagnostic.json.
+// cloud. The speaker's telnet answer is written into the archive. Its config
+// files are in speakerFilePaths. The URLs in use and their provenance are
+// returned keyed by device ID for inclusion in diagnostic.json.
 func (s *Server) collectSpeakerRedirectConfig(tw *tar.Writer) map[string]*redirectConfig {
 	out := map[string]*redirectConfig{}
 
@@ -553,50 +528,28 @@ func (s *Server) collectSpeakerRedirectConfig(tw *tar.Writer) map[string]*redire
 			id = dev.IPAddress
 		}
 
-		rc := &redirectConfig{Source: "none", SSHReachable: sshReachable(dev.IPAddress)}
+		rc := &redirectConfig{Source: setup.ActiveConfigNone, SSHReachable: sshReachable(dev.IPAddress)}
 
-		// 1. Prefer the persisted XML over SSH.
-		sc := speakerssh.NewClient(dev.IPAddress)
-		if data, rerr := sc.ReadFile(setup.SoundTouchSdkPrivateCfgPath); rerr == nil {
-			archivePath := "ssh/speaker/" + id + setup.SoundTouchSdkPrivateCfgPath
-			if aerr := addTarBytes(tw, archivePath, data); aerr != nil {
-				log.Printf("[Export] add %s: %v", sanitizeLog(archivePath), aerr)
-			}
+		if s.sm != nil {
+			cfg := s.sm.ReadActiveConfig(dev.IPAddress)
 
-			var cfg setup.PrivateCfg
-			if xerr := xml.Unmarshal(data, &cfg); xerr == nil {
-				rc.Source = "ssh"
-				rc.MargeServerURL = cfg.MargeServerUrl
-				rc.StatsServerURL = cfg.StatsServerUrl
-				rc.SwUpdateURL = cfg.SwUpdateUrl
-				rc.BmxRegistryURL = cfg.BmxRegistryUrl
-			} else {
-				log.Printf("[Export] parse %s for %s: %v", setup.SoundTouchSdkPrivateCfgPath, sanitizeLog(id), xerr)
+			rc.Source = cfg.Source
+			rc.MargeServerURL = cfg.MargeServerUrl
+			rc.StatsServerURL = cfg.StatsServerUrl
+			rc.SwUpdateURL = cfg.SwUpdateUrl
+			rc.BmxRegistryURL = cfg.BmxRegistryUrl
+
+			if cfg.Telnet != "" {
+				archivePath := "telnet/speaker/" + id + "/system-configuration.txt"
+				if aerr := addTarBytes(tw, archivePath, []byte(cfg.Telnet)); aerr != nil {
+					log.Printf("[Export] add %s: %v", sanitizeLog(archivePath), aerr)
+				}
 			}
 		}
 
-		// 2. Fall back to telnet getpdo when SSH gave us nothing.
-		if rc.Source == "none" {
-			if raw, ok := readTelnetSystemConfig(dev.IPAddress); ok {
-				archivePath := "telnet/speaker/" + id + "/system-configuration.txt"
-				if aerr := addTarBytes(tw, archivePath, []byte(raw)); aerr != nil {
-					log.Printf("[Export] add %s: %v", sanitizeLog(archivePath), aerr)
-				}
-
-				if fields := setup.ParseGetpdoConfig(raw); len(fields) > 0 {
-					rc.Source = "telnet"
-					rc.MargeServerURL = fields["margeServerUrl"]
-					rc.StatsServerURL = fields["statsServerUrl"]
-					rc.SwUpdateURL = fields["swUpdateUrl"]
-					rc.BmxRegistryURL = fields["bmxRegistryUrl"]
-
-					// SSH-free reachability implies the telnet migration method
-					// (xml/hosts/resolv all require SSH).
-					if !rc.SSHReachable {
-						rc.InferredMigrationMethod = "telnet"
-					}
-				}
-			}
+		// The xml, hosts and resolv migration methods all require SSH.
+		if rc.Source == setup.ActiveConfigTelnet && !rc.SSHReachable {
+			rc.InferredMigrationMethod = "telnet"
 		}
 
 		out[dev.DeviceID] = rc
@@ -605,34 +558,16 @@ func (s *Server) collectSpeakerRedirectConfig(tw *tar.Writer) map[string]*redire
 	return out
 }
 
-// readSpeakerBmxRegistryURL reads a single speaker's runtime bmxRegistryUrl from
-// its on-device SoundTouchSdkPrivateCfg.xml (via SSH), falling back to `getpdo
-// CurrentSystemConfiguration` over telnet. It returns the URL and whether the
-// runtime config could be read at all (SSH or telnet succeeded). Unlike
-// collectSpeakerRedirectConfig it archives nothing; it's the lightweight read
-// used by the runtime_bmx_url_stale health check.
+// readSpeakerBmxRegistryURL returns the bmxRegistryUrl that a speaker uses, and
+// whether its config could be read at all.
 func (s *Server) readSpeakerBmxRegistryURL(ip string) (string, bool) {
-	if ip == "" {
+	if ip == "" || s.sm == nil {
 		return "", false
 	}
 
-	// 1. Prefer the persisted XML over SSH.
-	sc := speakerssh.NewClient(ip)
-	if data, err := sc.ReadFile(setup.SoundTouchSdkPrivateCfgPath); err == nil {
-		var cfg setup.PrivateCfg
-		if xml.Unmarshal(data, &cfg) == nil {
-			return cfg.BmxRegistryUrl, true
-		}
-	}
+	cfg := s.sm.ReadActiveConfig(ip)
 
-	// 2. Fall back to telnet getpdo when SSH gave us nothing.
-	if raw, ok := readTelnetSystemConfig(ip); ok {
-		if fields := setup.ParseGetpdoConfig(raw); len(fields) > 0 {
-			return fields["bmxRegistryUrl"], true
-		}
-	}
-
-	return "", false
+	return cfg.BmxRegistryUrl, cfg.Source != setup.ActiveConfigNone
 }
 
 // dnsResolvHookPaths are the AfterTouch DNS-migration hook file locations

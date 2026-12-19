@@ -792,6 +792,8 @@ The same check reports a few related cases:
 
 After some in-place migrations the speaker's **runtime** `bmxRegistryUrl` (and often `statsServerUrl`) are still pointing at the dead Bose cloud (`content.api.bose.io` / `events.api.bosecm.com`), even though the persisted config and `Sources.xml` look correct. Radio sources (TUNEIN, RADIO_BROWSER, LOCAL_INTERNET_RADIO, …) are published through the **BMX registry**, so while `bmxRegistryUrl` points at the dead cloud the speaker can't fetch them and they never mount. On some models a full reboot reconciles all four service URLs from the stored config; on others it does not. (If you hit this, an encrypted diagnostic report taken **before** you reset the speaker is very helpful, and now includes the speaker's on-device `Sources.xml`. See the "Getting More Help" section below.)
 
+> **False warning up to v0.144.0:** the Health tab could report "Speaker's runtime BMX registry URL still points at the Bose cloud" for a speaker that was migrated over telnet and has SSH enabled, because AfterTouch read the speaker's factory settings. If radio works, ignore it. To see the address in use, run `soundtouch-cli --host <speaker-ip> setup inspect --telnet`.
+
 **Workaround (preferred — non-destructive):**
 
 Re-run the migration with the **telnet** method, which writes all four service URLs directly onto the speaker's runtime. No factory reset, no DNS, no SSH:
