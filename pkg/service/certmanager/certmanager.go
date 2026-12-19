@@ -39,7 +39,8 @@ type CertificateManager struct {
 	CertsDir   string
 	CommonName string // CN for generated server certs; defaults to "localhost" if empty
 
-	mu      sync.Mutex                      // serialises EnsureServerCertificate
+	mu      sync.Mutex                      // serialises changes to the certificate files
+	domains []string                        // host names of the last EnsureServerCertificate
 	serving atomic.Pointer[tls.Certificate] // what GetCertificate hands out
 	now     func() time.Time                // replaced in tests
 }
@@ -140,6 +141,12 @@ func (cm *CertificateManager) EnsureServerCertificate(domains []string) (bool, e
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
+	cm.domains = domains
+
+	return cm.ensureServerCertificate(domains)
+}
+
+func (cm *CertificateManager) ensureServerCertificate(domains []string) (bool, error) {
 	reason := cm.serverCertReplaceReason(domains)
 
 	var replaceErr error
@@ -225,17 +232,25 @@ func hasOwnIssuerName(cert *x509.Certificate) bool {
 	return false
 }
 
-// replaceServerCertificate writes a new certificate and key. Both are complete
-// on disk before either takes the place of the old one, so a full or read-only
-// disk leaves the old pair intact.
 func (cm *CertificateManager) replaceServerCertificate(domains []string) error {
 	certPEM, keyPEM, err := cm.GenerateCertificate(domains)
 	if err != nil {
 		return err
 	}
 
-	certTmp := cm.GetServerCertPEMPath() + ".tmp"
-	keyTmp := cm.GetServerKeyPEMPath() + ".tmp"
+	return cm.writePair(cm.GetServerCertPEMPath(), cm.GetServerKeyPEMPath(), certPEM, keyPEM)
+}
+
+// writePair writes a certificate and its key. Both are complete on disk before
+// either takes the place of an old one, so a full or read-only disk leaves the
+// old pair intact.
+func (cm *CertificateManager) writePair(certPath, keyPath string, certPEM, keyPEM []byte) error {
+	if err := os.MkdirAll(cm.CertsDir, 0755); err != nil {
+		return err
+	}
+
+	certTmp := certPath + ".tmp"
+	keyTmp := keyPath + ".tmp"
 
 	defer func() {
 		_ = os.Remove(certTmp)
@@ -250,11 +265,11 @@ func (cm *CertificateManager) replaceServerCertificate(domains []string) error {
 		return err
 	}
 
-	if err := os.Rename(keyTmp, cm.GetServerKeyPEMPath()); err != nil {
+	if err := os.Rename(keyTmp, keyPath); err != nil {
 		return err
 	}
 
-	return os.Rename(certTmp, cm.GetServerCertPEMPath())
+	return os.Rename(certTmp, certPath)
 }
 
 func readCertificate(path string) (*x509.Certificate, error) {
@@ -273,9 +288,18 @@ func readCertificate(path string) (*x509.Certificate, error) {
 
 // GenerateCA generates a new CA certificate and key.
 func (cm *CertificateManager) GenerateCA() error {
-	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	certPEM, keyPEM, err := cm.newCA()
 	if err != nil {
 		return err
+	}
+
+	return cm.writePair(cm.GetCACertPath(), cm.GetCAKeyPath(), certPEM, keyPEM)
+}
+
+func (cm *CertificateManager) newCA() (certPEM, keyPEM []byte, err error) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	notBefore := cm.now()
@@ -283,14 +307,16 @@ func (cm *CertificateManager) GenerateCA() error {
 
 	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	template := x509.Certificate{
 		SerialNumber: serialNumber,
 		Subject: pkix.Name{
 			Organization: []string{"AfterTouch"},
-			CommonName:   "AfterTouch Local Root CA",
+			// The date keeps the names of the old and the new CA apart while a
+			// speaker trusts both, see ActivateNextCA.
+			CommonName: "AfterTouch Local Root CA " + notBefore.UTC().Format("2006-01-02"),
 		},
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
@@ -302,47 +328,13 @@ func (cm *CertificateManager) GenerateCA() error {
 
 	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	certPath := cm.GetCACertPath()
-	if mkdirErr := os.MkdirAll(cm.CertsDir, 0755); mkdirErr != nil {
-		return mkdirErr
-	}
+	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
 
-	certOut, err := os.Create(certPath)
-	if err != nil {
-		return err
-	}
-
-	certEncodeErr := pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
-	certCloseErr := certOut.Close()
-
-	if certEncodeErr != nil {
-		return certEncodeErr
-	}
-
-	if certCloseErr != nil {
-		return fmt.Errorf("close certificate file: %w", certCloseErr)
-	}
-
-	keyOut, err := os.OpenFile(cm.GetCAKeyPath(), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return err
-	}
-
-	keyEncodeErr := pem.Encode(keyOut, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
-	keyCloseErr := keyOut.Close()
-
-	if keyEncodeErr != nil {
-		return keyEncodeErr
-	}
-
-	if keyCloseErr != nil {
-		return fmt.Errorf("close key file: %w", keyCloseErr)
-	}
-
-	return nil
+	return certPEM, keyPEM, nil
 }
 
 // GenerateCertificate generates a certificate for the given domains signed by the CA.

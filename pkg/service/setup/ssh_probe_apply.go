@@ -4,7 +4,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -97,42 +96,24 @@ func applyProbeRemoteServices(summary *MigrationSummary, probe *speakerProbe) {
 	}
 }
 
-// applyProbeCACert checks the device's CA bundle for our injection. The
-// fast path is the CALabel grep (works without Manager.Crypto and is the
-// only path the CLI ever uses). The fallback that compares the actual
-// cert payload runs only when Manager.Crypto is configured — i.e., in
-// the web-UI / in-process flow.
+// applyProbeCACert checks the device's CA bundle for our CA. Like
+// checkCACertTrusted, it compares the certificate itself when Manager.Crypto is
+// configured (the web-UI / in-process flow), because the label may belong to a
+// CA that has been replaced since. Without it, the label is all there is.
 func (m *Manager) applyProbeCACert(summary *MigrationSummary, probe *speakerProbe) {
 	bundle, ok := probe.Files["/etc/pki/tls/certs/ca-bundle.crt"]
 	if !ok || bundle == "" {
 		return
 	}
 
-	if strings.Contains(bundle, CALabel) {
-		summary.CACertTrusted = true
-		return
-	}
-
-	if m.Crypto == nil {
-		return
-	}
-
-	caCertPEM, err := os.ReadFile(m.Crypto.GetCACertPath())
-	if err != nil {
-		return
-	}
-
-	for _, line := range strings.Split(string(caCertPEM), "\n") {
-		if line == "" || strings.Contains(line, "BEGIN CERTIFICATE") || strings.Contains(line, "END CERTIFICATE") {
-			continue
+	if m.Crypto != nil {
+		if certData, ok := m.firstCACertBodyLine(); ok {
+			summary.CACertTrusted = strings.Contains(bundle, certData)
+			return
 		}
-
-		if strings.Contains(bundle, line) {
-			summary.CACertTrusted = true
-		}
-
-		break
 	}
+
+	summary.CACertTrusted = strings.Contains(bundle, CALabel)
 }
 
 // probeDeviceTagFor returns a short identifier for the device used in the

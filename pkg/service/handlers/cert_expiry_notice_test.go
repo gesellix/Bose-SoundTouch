@@ -47,19 +47,27 @@ func TestCertExpiryNotice_DismissalIsPerStage(t *testing.T) {
 	s := newAnnouncementsTestServer(t)
 	ca := &x509.Certificate{NotAfter: time.Now().Add(24 * time.Hour)}
 
-	s.ownCACache.once.Do(func() { s.ownCACache.cert = ca })
+	// The notice itself, with a CA whose expiry the test controls.
+	original := announcements
+
+	t.Cleanup(func() { announcements = original })
+
+	announcements = []Announcement{certExpiryAnnouncement("ca-cert-expiry",
+		func(_, _ *x509.Certificate, now time.Time) certNotice { return caExpiryNotice(ca, nil, now) })}
 
 	active := func() string {
-		for _, target := range []string{announcementTargetApp, announcementTargetAdmin} {
-			_, list := listAnnouncements(t, s, target)
-			for _, a := range list {
-				if strings.HasPrefix(a.ID, "ca-cert-expiry") {
-					return a.ID
-				}
-			}
+		_, app := listAnnouncements(t, s, announcementTargetApp)
+		_, admin := listAnnouncements(t, s, announcementTargetAdmin)
+
+		if len(app) != len(admin) {
+			t.Fatalf("notice differs between player and admin area: %+v vs. %+v", app, admin)
 		}
 
-		return ""
+		if len(app) == 0 {
+			return ""
+		}
+
+		return app[0].ID
 	}
 
 	soon := active()

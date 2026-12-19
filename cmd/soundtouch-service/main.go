@@ -735,6 +735,7 @@ func main() {
 
 				startHTTPSServer(config.httpsAddr, r, tlsConfig, config.httpsServerURL)
 				startServerCertificateRenewal(cm, config.domains)
+				server.StartCARotationCleanup()
 
 				runHTTPSPreflight(config.httpsServerURL, config.serverURL, config.dnsEnabled, server.ResolveServerURLIPForPreflight)
 			}()
