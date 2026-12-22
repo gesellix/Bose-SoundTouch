@@ -26,7 +26,7 @@ set -euo pipefail
 # Notes:
 # - This script downloads a release binary for your CPU (auto-detects
 #   armv7/armv5/arm64/amd64).
-# - Favorites persist under /var/lib/${SERVICE_NAME}; stopping/restarting keeps them.
+# - Saved is enabled with a private state directory at /var/lib/${SERVICE_NAME}.
 # - Default port is 8080 (unprivileged — no special capabilities needed).
 # - If soundtouch-service is already installed, soundtouch-player reuses the
 #   existing soundtouch:soundtouch user/group.

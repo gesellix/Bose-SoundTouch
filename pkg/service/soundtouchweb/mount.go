@@ -46,9 +46,9 @@ func (app *WebApp) MountWeb(r chi.Router, discoveryService *discovery.UnifiedDis
 		// what another one had.
 		r.Get("/catalog", app.HandleCatalog)
 
-		r.Get("/favorites", app.HandleFavorites)
-		r.Post("/favorites", app.HandleAddFavorite)
-		r.Delete("/favorites/{favoriteID}", app.HandleRemoveFavorite)
+		r.Get("/saved", app.HandleSaved)
+		r.Post("/saved", app.HandleAddSaved)
+		r.Delete("/saved/{savedID}", app.HandleRemoveSaved)
 
 		// App-wide event stream: device list, discovery status, per-device
 		// status updates. The read/event half of the control surface (the
