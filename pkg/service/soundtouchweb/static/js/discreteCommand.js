@@ -193,7 +193,7 @@ export function matchesCommand(status, command) {
         }
         return false;
     }
-    if (['preset', 'recent', 'tunein', 'radiobrowser', 'url', 'library'].includes(action)) {
+    if (['preset', 'recent', 'saved', 'tunein', 'radiobrowser', 'url', 'library'].includes(action)) {
         return matchesContentExpectation(nowPlaying, command?.expected);
     }
     return false;
@@ -202,7 +202,7 @@ export function matchesCommand(status, command) {
 function commandFailed(status, command) {
     const action = commandAction(command);
     if (![
-        'play', 'pause', 'next-track', 'previous-track', 'preset', 'recent',
+        'play', 'pause', 'next-track', 'previous-track', 'preset', 'recent', 'saved',
         'tunein', 'radiobrowser', 'url', 'library',
     ].includes(action)) return false;
     const nowPlaying = status?.nowPlaying;
@@ -229,6 +229,7 @@ export function commandText(command) {
         'previous-track': ['Returning to previous track', 'Previous track started, confirming', 'Previous track started', 'Previous-track command unverified', 'Previous-track command failed'],
         preset: ['Starting preset', 'Preset started, confirming', 'Preset started', 'Preset playback unverified', 'Preset playback failed'],
         recent: ['Starting recent item', 'Recent item started, confirming', 'Recent item started', 'Recent-item playback unverified', 'Recent-item playback failed'],
+        saved: ['Starting saved item', 'Saved item started, confirming', 'Saved item started', 'Saved-item playback unverified', 'Saved-item playback failed'],
         tunein: ['Starting TuneIn item', 'TuneIn item started, confirming', 'TuneIn item started', 'TuneIn playback unverified', 'TuneIn playback failed'],
         radiobrowser: ['Starting RadioBrowser station', 'RadioBrowser station started, confirming', 'RadioBrowser station started', 'RadioBrowser playback unverified', 'RadioBrowser playback failed'],
         url: ['Starting stream URL', 'Stream URL started, confirming', 'Stream URL started', 'Stream URL playback unverified', 'Stream URL playback failed'],
@@ -291,6 +292,7 @@ export function useDiscreteCommand({
     useEffect(() => {
         const revision = commandRevision(status, command);
         if (!command || !isNewerRevision(command.startRevision, revision) ||
+            (command.targetIdentity && command.targetIdentity !== currentTargetIdentity) ||
             command.outcome === 'failed' || command.outcome === 'unverified') return;
 
         const matches = matchesCommand(status, command);
@@ -312,7 +314,7 @@ export function useDiscreteCommand({
                 ? { ...previous, outcome: 'provisional-confirmed' }
                 : previous);
         }
-    }, [command, status]);
+    }, [command, status, currentTargetIdentity]);
 
     function run(action, invoke, expected = null, options = {}) {
         if (commandRef.current.active) return false;
@@ -323,7 +325,7 @@ export function useDiscreteCommand({
             action,
             expected,
             expectationReady: !options.expectedFromResponse,
-            targetIdentity,
+            targetIdentity: options.targetIdentity ?? targetIdentity,
         };
         const startRevision = commandRevision(status, request);
         const active = {
@@ -413,9 +415,11 @@ export function useDiscreteCommand({
                     }
 
                     const currentRequest = active.request;
+                    const mediaDeviceId = response.data.status.nowPlaying?.DeviceID;
                     if (currentRequest.targetIdentity && (
                         currentTargetIdentityRef.current !== currentRequest.targetIdentity ||
-                        response.data.info?.device_id !== currentRequest.targetIdentity
+                        response.data.info?.device_id !== currentRequest.targetIdentity ||
+                        (action === 'saved' && mediaDeviceId && mediaDeviceId !== currentRequest.targetIdentity)
                     )) {
                         fail(new Error('Playback target changed'));
                         return;

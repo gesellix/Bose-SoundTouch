@@ -4,6 +4,7 @@ import htm from 'htm';
 import { api } from '../api.js';
 import { SourceIcon } from '../sourceIcons.js';
 import { artworkFor, presetArtIndex } from '../recentsArt.mjs';
+import { SaveToLibrary } from './SaveToLibrary.js';
 
 const html = htm.bind(h);
 
@@ -15,7 +16,7 @@ export function Recents(props) {
     return html`<${RecentItems} key=${owner} ...${props} />`;
 }
 
-function RecentItems({ deviceId, presets, command, commandBusy = false, onPlay,
+function RecentItems({ deviceId, presets, command, commandBusy = false, onPlay, saved, showHeading = true,
     revision = 0, refreshToken = 0 }) {
     const [items, setItems] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -82,12 +83,14 @@ function RecentItems({ deviceId, presets, command, commandBusy = false, onPlay,
 
     if (loading && items === null && !error) return html`
         <div class="recents-section">
-            <div class="section-title">Recents</div>
+            ${showHeading && html`<div class="section-title">Recents</div>`}
             <div class="loading-bar"></div>
         </div>
     `;
 
-    if (!items?.length && !error) return null;
+    if (!items?.length && !error) {
+        return showHeading ? null : html`<p class="library-empty">No recent items yet.</p>`;
+    }
 
     function play(item) {
         if (onPlay) {
@@ -113,7 +116,7 @@ function RecentItems({ deviceId, presets, command, commandBusy = false, onPlay,
 
     return html`
         <div class="recents-section">
-            <div class="section-title">Recents</div>
+            ${showHeading && html`<div class="section-title">Recents</div>`}
             ${error ? html`<div class="settings-error" role="alert">
                 ${error}
                 <button type="button" class="btn-secondary" disabled=${loading}
@@ -125,25 +128,24 @@ function RecentItems({ deviceId, presets, command, commandBusy = false, onPlay,
                     if (!ci) return null;
                     const art = artworkFor(ci, artIndex);
                     return html`
-                        <button
-                            class="recent-item"
-                            key=${item.ID || item.UTCTime}
-                            onClick=${() => play(item)}
-                            disabled=${commandBusy}
-                            aria-busy=${command?.action === 'recent' && commandBusy &&
-                                command?.expected?.targetId === String(item.ID || item.UTCTime || ci.Location)
-                                ? 'true' : null}
-                        >
-                            ${art
-                                ? html`<img class="recent-art" src=${art} alt="" />`
-                                : html`<div class="recent-art recent-art-empty"><${SourceIcon} source=${ci.Source} className="recent-source-icon" /></div>`
-                            }
-                            <div class="recent-info">
-                                <span class="recent-name">${ci.ItemName || ci.Source}</span>
-                                <span class="recent-source">${ci.Source}</span>
-                            </div>
-                            <span class="recent-play">▶</span>
-                        </button>
+                        <div class="recent-row" key=${item.ID || item.UTCTime}>
+                            <button type="button" class="recent-item" onClick=${() => play(item)}
+                                disabled=${commandBusy}
+                                aria-busy=${command?.action === 'recent' && commandBusy &&
+                                    command?.expected?.targetId === String(item.ID || item.UTCTime || ci.Location)
+                                    ? 'true' : null}>
+                                ${art
+                                    ? html`<img class="recent-art" src=${art} alt="" />`
+                                    : html`<div class="recent-art recent-art-empty"><${SourceIcon} source=${ci.Source} className="recent-source-icon" /></div>`
+                                }
+                                <span class="recent-info">
+                                    <span class="recent-name">${ci.ItemName || ci.Source}</span>
+                                    <span class="recent-source">${ci.Source}</span>
+                                </span>
+                                <span class="recent-play">▶</span>
+                            </button>
+                            <${SaveToLibrary} item=${{ ...ci, ContainerArt: art || ci.ContainerArt }} saved=${saved} />
+                        </div>
                     `;
                 })}
             </div>

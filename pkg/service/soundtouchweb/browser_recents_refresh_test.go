@@ -113,7 +113,10 @@ detail();
 		chromedp.Evaluate[chromedp.Void](`detail(1)`),
 		chromedp.Poll[chromedp.Void](`requests.length===2`),
 		chromedp.Evaluate[chromedp.Void](`answer(1,'ExternalChange')`),
-		chromedp.Poll[chromedp.Void](`document.querySelector('.recent-name')?.textContent==='ExternalChange'`),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.recent-name')?.textContent==='ExternalChange'
+			&& document.querySelector('.recent-item').getClientRects().length===0`),
+		chromedp.Click(deviceLibraryTab("Recents")),
+		chromedp.WaitVisible(chromedp.CSS(`.recent-item`)),
 		chromedp.Evaluate[chromedp.Void](`detail(1,1)`),
 		chromedp.Poll[chromedp.Void](`requests.length===3`),
 		chromedp.Evaluate[chromedp.Void](`answer(2,'BrowserReconnect')`),
@@ -177,8 +180,9 @@ await import('/app/static/js/app.js');
 	proxy := newOutageProxy(t, server.Listener.Addr().String())
 	ctx := newHeadlessChromeContext(t)
 	if err := chromedp.Do(ctx,
-		chromedp.Navigate(proxy.url()+"/fixture"),
+		navigateFixture(proxy.url()+"/fixture"),
 		chromedp.Click(chromedp.CSS(`button.device-card`)),
+		chromedp.Click(deviceLibraryTab("Recents")),
 		chromedp.Poll[chromedp.Void](`document.querySelector('.recents-section [role=alert]')?.textContent.includes('Could not load recents.')`),
 		chromedp.Evaluate[chromedp.Void](`window.openDetail = document.querySelector('.device-detail');
 			window.visibilityChanges = 0;
