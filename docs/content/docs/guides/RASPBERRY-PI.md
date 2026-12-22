@@ -143,8 +143,7 @@ sudo rm -rf /var/lib/soundtouch-service
 
 ## soundtouch-player
 
-`soundtouch-player` is a stateless browser control panel — it holds no persistent
-data and can be stopped or restarted at any time without data loss.
+The Raspberry Pi installer configures `soundtouch-player` to store local data in `/var/lib/soundtouch-player`, which the uninstaller preserves.
 
 ### Installation
 
