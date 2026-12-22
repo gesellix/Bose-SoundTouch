@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/gesellix/bose-soundtouch/pkg/netcompat"
-	"github.com/gesellix/bose-soundtouch/pkg/service/favorites"
+	"github.com/gesellix/bose-soundtouch/pkg/service/saved"
 	"github.com/gesellix/bose-soundtouch/pkg/service/soundtouchweb"
 	"github.com/go-chi/chi/v5"
 	"github.com/urfave/cli/v2"
@@ -87,7 +87,7 @@ func main() {
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "data-dir",
-				Usage:   "Directory for the player Favorites library (default: the user configuration directory/aftertouch-player). Use a separate directory for each running instance",
+				Usage:   "Enable Saved and store its library in this directory. Use a separate directory for each running instance",
 				EnvVars: []string{"DATA_DIR"},
 			},
 			&cli.StringFlag{
@@ -156,7 +156,10 @@ func main() {
 
 			// Create web app without templates (SPA mode)
 			webApp := soundtouchweb.NewWebApp()
-			webApp.Favorites = favorites.NewFileStore(filepath.Join(dataDir, "favorites.json"))
+			if dataDir != "" {
+				webApp.Saved = saved.NewFileStore(filepath.Join(dataDir, "saved.json"))
+			}
+
 			webApp.Version = version
 			webApp.Commit = commit
 			webApp.Date = date
