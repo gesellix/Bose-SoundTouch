@@ -416,6 +416,16 @@ func TestPresetHoldTouchScrollCancelsWithoutPlaybackOrWrites(t *testing.T) {
 			return edit.top >= grid.bottom && edit.width >= 44 && edit.height >= 44 &&
 				document.documentElement.scrollWidth <= 390;
 		})()`),
+		chromedp.Evaluate[chromedp.Void](`(() => {
+			for (const selector of ['.preset-grid', '.preset-slot-wrap', '.preset-slot .preset-name']) {
+				if (getComputedStyle(document.querySelector(selector)).userSelect !== 'none') {
+					throw new Error(selector + ' allows text selection');
+				}
+			}
+			if (getComputedStyle(document.querySelector('.preset-hold-hint')).userSelect === 'none') {
+				throw new Error('Preset help text cannot be selected');
+			}
+		})()`),
 		chromedp.Evaluate[chromedp.Void](`document.body.style.minHeight = '2400px'`),
 		locatePresetPointer(3, &point),
 		chromedp.Func(func(ctx context.Context, _ *chromedp.Target) error {
