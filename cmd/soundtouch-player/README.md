@@ -373,7 +373,7 @@ Same as the parent project - see main repository LICENSE file.
 
 Saved is the player's explicit library of replayable items. The embedded player uses the service data directory. To enable Saved on a standalone player, set `--data-dir` or `DATA_DIR`. Relative paths resolve from the working directory. Give each running player its own directory.
 
-The speaker detail groups its six hardware Presets, the player's shared Saved library, and the speaker's own Recents into tabs. Use **Save to library** from Now playing or Recents to keep an item in Saved. Open Saved to find, play or remove it.
+The speaker detail groups its six hardware Presets, the player's shared Saved library, and the speaker's own Recents into tabs. Use **Save what’s playing** in Saved to add the current item, or **Save to library** from Now playing or Recents. Open Saved to find, play or remove an item.
 
 The first successful change creates `saved.json` with private file permissions and creates the directory with private permissions if needed. Corrupt, unreadable, or unsupported files produce an API error and block changes.
 

@@ -8,6 +8,16 @@ export function saveableContent(item) {
     return !!source && !!item?.Location?.trim() && !NON_REPLAYABLE_SOURCES.has(source);
 }
 
+export function nowPlayingSavedItem(nowPlaying) {
+    const item = nowPlaying?.ContentItem;
+    if (!saveableContent(item) || NON_REPLAYABLE_SOURCES.has(nowPlaying.Source?.trim().toUpperCase())) return null;
+    return {
+        ...item,
+        ItemName: item.ItemName || nowPlaying.StationName || nowPlaying.Track,
+        ContainerArt: item.ContainerArt || nowPlaying.Art?.URL,
+    };
+}
+
 export function savedIdentity(item) {
     const source = item?.Source?.trim();
     if (source && source !== item.Source) {

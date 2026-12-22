@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { SourceIcon } from '../sourceIcons.js';
 import { PresetPicker } from './PresetPicker.js';
 import { SaveToLibrary } from './SaveToLibrary.js';
+import { nowPlayingSavedItem } from '../savedContent.mjs';
 import { sameContentLocation } from '../contentLocation.mjs';
 import { currentPresetContent, verifyPresetEdit } from '../presetMove.mjs';
 import { usePresetTarget } from '../usePresetTarget.js';
@@ -82,12 +83,7 @@ export function NowPlaying({ nowPlaying, deviceId, physicalId, epoch, presets, o
     // element first, then the ContentItem's own artwork, which is where radio
     // stations carry their logo.
     const artURL = nowPlaying.Art?.URL || nowPlaying.ContentItem?.ContainerArt;
-    const item = nowPlaying.ContentItem;
-    const savedItem = nowPlaying.Source !== 'INVALID_SOURCE' && item && {
-        ...item,
-        ItemName: item.ItemName || nowPlaying.StationName || nowPlaying.Track,
-        ContainerArt: item.ContainerArt || artURL,
-    };
+    const savedItem = nowPlayingSavedItem(nowPlaying);
     const isBuffering = nowPlaying.PlayStatus === 'BUFFERING_STATE';
     const total = nowPlaying.Time?.Total ?? 0;
     const pct = total > 0 ? Math.min(100, (position / total) * 100) : 0;

@@ -137,17 +137,25 @@ func TestSavedLibraryTabsAndSpeakerNavigation(t *testing.T) {
 		chromedp.KeyEvent(kb.Enter),
 		wait(`(state => state.selected === 'Recents' && state.validPanels)(`+tabState+`)`),
 	)
-	run("save Now Playing and one recent item without speaker writes",
+	run("save directly from the empty Saved tab",
 		wait(`document.querySelector('.now-playing .save-to-library button')?.textContent.trim() === 'Save to library'`),
-		chromedp.Click(chromedp.CSS(`.now-playing .save-to-library button`)),
-		wait(`document.querySelector('.now-playing .save-to-library button')?.textContent.trim() === 'Saved to library' &&
-			document.querySelector('.recents-section .save-to-library button')?.disabled === false`),
-		chromedp.Click(chromedp.CSS(`.recents-section .save-to-library button`)),
-		wait(`document.querySelector('.recents-section .save-to-library button')?.textContent.trim() === 'Saved to library'`),
 		chromedp.Focus(deviceLibraryTab("Recents")),
 		chromedp.KeyEvent(kb.ArrowLeft),
 		wait(`(state => state.focused === 'Saved' && state.selected === 'Recents')(`+tabState+`)`),
 		chromedp.KeyEvent(" "),
+		wait(`(state => state.selected === 'Saved' && state.validPanels)(`+tabState+`) &&
+			document.querySelector('.saved-empty')?.textContent.trim() === 'No saved items yet.' &&
+			document.querySelector('.saved-section .save-to-library button')?.textContent.trim() === 'Save what’s playing'`),
+		chromedp.Click(chromedp.CSS(`.saved-section .save-to-library .btn-primary`)),
+		chromedp.WaitVisible(chromedp.CSS(`.saved-play[aria-label="Play Kitchen radio"]`)),
+		wait(`document.querySelector('.now-playing .save-to-library button')?.textContent.trim() === 'Saved to library' &&
+			document.querySelector('.recents-section .save-to-library button')?.disabled === false`),
+	)
+	run("save one recent item without speaker writes",
+		chromedp.Click(deviceLibraryTab("Recents")),
+		chromedp.Click(chromedp.CSS(`.recents-section .save-to-library button`)),
+		wait(`document.querySelector('.recents-section .save-to-library button')?.textContent.trim() === 'Saved to library'`),
+		chromedp.Click(deviceLibraryTab("Saved")),
 		wait(`(state => state.selected === 'Saved' && state.validPanels)(`+tabState+`)`),
 		chromedp.WaitVisible(chromedp.CSS(`.saved-play[aria-label="Play Kitchen radio"]`)),
 		chromedp.WaitVisible(chromedp.CSS(`.saved-play[aria-label="Play Kitchen history"]`)),

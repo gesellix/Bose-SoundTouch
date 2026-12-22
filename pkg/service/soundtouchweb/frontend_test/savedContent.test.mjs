@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { saveableContent, savedEntry, savedIdentity, savedRequestItem } from '../static/js/savedContent.mjs';
+import { nowPlayingSavedItem, saveableContent, savedEntry, savedIdentity, savedRequestItem } from '../static/js/savedContent.mjs';
+
+test('both current-item save actions use station metadata and reject stale playback', () => {
+    const url = '/station?data=opaque';
+    const art = 'https://art.example.test/radio.png';
+    const status = {
+        Source: 'LOCAL_INTERNET_RADIO',
+        ContentItem: { Source: 'LOCAL_INTERNET_RADIO', Location: url, IsPresetable: false },
+        StationName: 'The station',
+        Track: 'Current track',
+        Art: { URL: art },
+    };
+    assert.deepEqual(nowPlayingSavedItem(status), {
+        ...status.ContentItem, ItemName: 'The station', ContainerArt: art,
+    });
+    assert.equal(nowPlayingSavedItem({ ...status, Source: 'INVALID_SOURCE' }), null);
+    assert.equal(nowPlayingSavedItem({ ...status, Source: 'STANDBY' }), null);
+    assert.equal(nowPlayingSavedItem({ ...status, ContentItem: { Source: status.Source } }), null);
+});
 
 test('Saved translates API fields without trimming opaque replay data or depending on preset eligibility', () => {
     const item = {

@@ -2218,7 +2218,9 @@ img.recent-source-icon { width: 20px; height: 20px; object-fit: contain; filter:
 .saved-more { justify-self: start; min-height: 44px; }
 .saved-error, .save-to-library-error { color: var(--danger); font-size: .82rem; overflow-wrap: anywhere; }
 .save-to-library { display: inline-flex; flex-direction: column; gap: .25rem; max-width: 100%; }
-.save-to-library .btn-secondary { min-height: 44px; font-size: .75rem; }
+.save-to-library button { min-height: 44px; }
+.save-to-library .btn-secondary { font-size: .75rem; }
+.saved-section > .save-to-library { justify-self: start; }
 .now-playing .save-to-library { margin-top: .4rem; }
 .recent-row { display: flex; align-items: center; gap: .35rem; min-width: 0; }
 .recent-row > .recent-item { flex: 1; min-width: 0; }

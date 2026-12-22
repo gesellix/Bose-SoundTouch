@@ -2,6 +2,8 @@ import { h } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import htm from 'htm';
 import { missingSourceFor } from '../sourceAvailability.mjs';
+import { nowPlayingSavedItem } from '../savedContent.mjs';
+import { SaveToLibrary } from './SaveToLibrary.js';
 import { SourceIcon } from '../sourceIcons.js';
 import { sourceLabel } from '../sourceLabels.js';
 
@@ -28,6 +30,7 @@ export function Saved({ saved, status, command, commandBusy = false, onPlay }) {
     const [query, setQuery] = useState('');
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
     const { entries = NO_ENTRIES, usage, available, loading, readError, actionError, pending, writable } = saved ?? {};
+    const currentItem = nowPlayingSavedItem(status?.nowPlaying);
     const needle = query.trim().toLowerCase();
     const filtered = useMemo(() => needle ? entries.filter(({ item }) =>
         `${displayName(item)} ${sourceLabel(item.Source)}`.toLowerCase().includes(needle)) : entries, [entries, needle]);
@@ -46,7 +49,9 @@ export function Saved({ saved, status, command, commandBusy = false, onPlay }) {
             ${available === false && html`<p class="saved-note">Saved storage is unavailable on this player.</p>`}
             ${available === true && html`<${Capacity} usage=${usage} largeEntries=${largeEntries} />`}
             ${!loading && !readError && available === true && entries.length === 0 && html`
-                <p class="saved-empty">No saved items yet. Save what’s playing or choose an item from Recents.</p>`}
+                <p class="saved-empty">No saved items yet.${!currentItem && ' You can save an item from Recents.'}</p>`}
+            <${SaveToLibrary} item=${currentItem} saved=${saved} primary=${true}
+                actionLabel="Save what’s playing" showError=${false} />
             ${(entries.length > 6 || query) && html`<input type="search" class="saved-filter"
                 aria-label="Filter saved items" placeholder="Filter saved items" value=${query}
                 onInput=${event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); }} />`}
