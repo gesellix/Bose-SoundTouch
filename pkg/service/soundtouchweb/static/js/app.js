@@ -9,6 +9,8 @@ import { Sources } from './components/Sources.js';
 import { Zone } from './components/Zone.js';
 import { StereoPair } from './components/StereoPair.js';
 import { Recents } from './components/Recents.js';
+import { Saved } from './components/Saved.js';
+import { LibraryTabs } from './components/LibraryTabs.js';
 import { Browse, BROWSE_TABS, isBrowseTab } from './components/Browse.js';
 import { TTS } from './components/TTS.js';
 import { Announcements } from './components/Announcements.js';
@@ -32,6 +34,7 @@ import {
     zoneMemberVolumes,
 } from './zoneVolumePreview.mjs';
 import { zoneTopologyFingerprint } from './zonePresentation.mjs';
+import { useSaved } from './useSaved.js';
 
 const html = htm.bind(h);
 
@@ -328,9 +331,17 @@ export function DeviceDetail({
     onNavigate,
     commandReadbackDelays = DISCRETE_COMMAND_READBACK_DELAYS_MS,
     recentsRefreshToken = 0,
+    saved,
+    libraryTab,
+    onLibraryTabChange,
 }) {
     const device = devices[deviceId];
     const status = device?.status;
+    const physicalId = device?.info?.device_id;
+    const nowPlayingDeviceId = status?.nowPlaying?.DeviceID;
+    // A delta can carry the new speaker's status before its inventory identity.
+    const savedTarget = !device?.volumeIdentityPending &&
+        (!nowPlayingDeviceId || nowPlayingDeviceId === physicalId) ? physicalId : null;
     const controlsMode = device?.zone && !device.zone.isStandalone &&
         device.zone.masterControlId === deviceId ? 'zone' : 'device';
     const topologyFingerprint = zoneTopologyFingerprint(device?.zone);
@@ -376,6 +387,7 @@ export function DeviceDetail({
         status,
         onStatusReadback,
         readbackDelays: commandReadbackDelays,
+        currentTargetIdentity: savedTarget,
     });
     const source = status?.nowPlaying?.Source;
     const playStatus = status?.nowPlaying?.PlayStatus;
@@ -460,9 +472,16 @@ export function DeviceDetail({
     }
 
     function playRecent(item) {
-        const content = item?.ContentItem;
+        playLibraryItem('recent', item?.ContentItem, item?.ID || item?.UTCTime);
+    }
+
+    function playSaved(content, id) {
+        if (savedTarget) playLibraryItem('saved', content, id, { targetIdentity: savedTarget });
+    }
+
+    function playLibraryItem(action, content, id, options) {
         if (!content?.Location) return;
-        runDiscreteCommand('recent', () => api.playChecked(deviceId, {
+        runDiscreteCommand(action, () => api.playChecked(deviceId, {
             source: content.Source,
             type: content.Type,
             location: content.Location,
@@ -472,8 +491,8 @@ export function DeviceDetail({
             isPresetable: content.IsPresetable,
         }), {
             ...contentExpectation(content),
-            targetId: String(item.ID || item.UTCTime || content.Location),
-        });
+            targetId: String(id || content.Location),
+        }, options);
     }
     if (!device) {
         return html`
@@ -571,7 +590,7 @@ export function DeviceDetail({
             </div>
             <${NowPlaying} nowPlaying=${device.status?.nowPlaying} deviceId=${deviceId}
                 physicalId=${device.info?.device_id} epoch=${device.status?.epoch} presets=${device.status?.presets}
-                onStatusReadback=${onStatusReadback} />
+                onStatusReadback=${onStatusReadback} saved=${saved} />
             <${Controls}
                 key=${controlsMode === 'zone' ? controlsTargetKey : deviceId}
                 deviceId=${deviceId}
@@ -592,15 +611,18 @@ export function DeviceDetail({
                 onZoneVolumeReadback=${reconcileGroupVolume}
                 onZoneVolumeFailure=${rejectGroupVolumePreview}
             />
-            <${Presets}
-                key=${JSON.stringify([deviceId, device.info?.device_id, device.status?.epoch])}
-                deviceId=${deviceId}
-                physicalId=${device.info?.device_id}
-                status=${device.status}
-                command=${command}
-                commandBusy=${commandBusy}
-                onSelect=${selectPreset}
-                onStatusReadback=${onStatusReadback}
+            <${LibraryTabs} deviceId=${deviceId} selectedTab=${libraryTab} onTabChange=${onLibraryTabChange}
+                presets=${html`<${Presets}
+                    key=${JSON.stringify([deviceId, device.info?.device_id, status?.epoch])}
+                    deviceId=${deviceId} physicalId=${device.info?.device_id} status=${status}
+                    command=${command} commandBusy=${commandBusy} onSelect=${selectPreset}
+                    onStatusReadback=${onStatusReadback} />`}
+                saved=${html`<${Saved} saved=${saved} status=${status} command=${command}
+                    commandBusy=${commandBusy} onPlay=${savedTarget ? playSaved : undefined} />`}
+                recents=${html`<${Recents} deviceId=${deviceId} physicalId=${device.info?.device_id}
+                    epoch=${status?.epoch} revision=${status?.recentsRevision} refreshToken=${recentsRefreshToken}
+                    presets=${status?.presets} command=${command} commandBusy=${commandBusy}
+                    onPlay=${playRecent} saved=${saved} showHeading=${false} />`}
             />
             <${Sources}
                 deviceId=${deviceId}
@@ -628,17 +650,6 @@ export function DeviceDetail({
                 volumePreview=${zoneVolumePreview?.controlId === deviceId
                     ? zoneVolumePreview.volumes
                     : null}
-            />
-            <${Recents}
-                deviceId=${deviceId}
-                physicalId=${device.info?.device_id}
-                epoch=${device.status?.epoch}
-                revision=${device.status?.recentsRevision}
-                refreshToken=${recentsRefreshToken}
-                presets=${device.status?.presets}
-                command=${command}
-                commandBusy=${commandBusy}
-                onPlay=${playRecent}
             />
             ${!device.zone ? html`<${MemberSettings} deviceId=${deviceId} device=${device} nested=${false} />` : null}
             ${!device.stereoPair ? html`
@@ -679,6 +690,9 @@ function App() {
     // service is down does not claim the connection was lost.
     const [connection, setConnection] = useState('connecting');
     const [recentsRefreshToken, setRecentsRefreshToken] = useState(0);
+    const [savedRefreshToken, setSavedRefreshToken] = useState(0);
+    const [libraryTab, setLibraryTab] = useState('presets');
+    const saved = useSaved(savedRefreshToken);
     const [contentPlaybackRequest, setContentPlaybackRequest] = useState(null);
     const [contentPlaybackBusy, setContentPlaybackBusy] = useState(false);
     const contentPlaybackRef = useRef({ generation: 0, busy: false });
@@ -738,6 +752,8 @@ function App() {
                 }
             } else if (msg.type === 'status_update' && msg.deviceId) {
                 setDevices(previous => mergeStatusUpdate(previous, msg.deviceId, msg.data));
+            } else if (msg.type === 'saved_changed') {
+                setSavedRefreshToken(token => token + 1);
             }
         };
 
@@ -762,6 +778,7 @@ function App() {
                 backoff = RECONNECT_BASE_MS;
                 setConnection('online');
                 setRecentsRefreshToken(token => token + 1);
+                setSavedRefreshToken(token => token + 1);
             };
 
             ws.onmessage = handleMessage;
@@ -985,6 +1002,9 @@ function App() {
                         onRemove=${removeDevice}
                         onStatusReadback=${mergeDeviceReadback}
                         recentsRefreshToken=${recentsRefreshToken}
+                        saved=${saved}
+                        libraryTab=${libraryTab}
+                        onLibraryTabChange=${setLibraryTab}
                         onNavigate=${navigate}
                     />
                 ` : isBrowseTab(page) ? html`
