@@ -1,4 +1,4 @@
-export const PRESET_HOLD_INTENT_MS = 500;
+export const PRESET_HOLD_INTENT_MS = 300;
 export const PRESET_HOLD_FILL_MS = 1100;
 export const PRESET_HOLD_MOVE_PX = 12;
 

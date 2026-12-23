@@ -32,7 +32,7 @@ function setup(t, overrides = {}) {
     return { gesture, event, actions, changes, snapshot, advance, setTime: value => { now = value; } };
 }
 
-for (const duration of [220, 400]) {
+for (const duration of [220, 299]) {
     test(`a ${duration} ms press plays once without showing hold progress`, t => {
         const { gesture, event, actions, changes, advance } = setup(t);
         gesture.down(event, 1);
@@ -44,10 +44,10 @@ for (const duration of [220, 400]) {
     });
 }
 
-test('the preview starts at 500 ms and release during the fill cancels', t => {
+test('the preview starts at 300 ms and a release at 400 ms cancels', t => {
     const { gesture, event, actions, changes, advance } = setup(t);
     gesture.down(event, 1);
-    advance(499);
+    advance(299);
     assert.deepEqual(changes, []);
     advance(1);
     assert.deepEqual(changes, [['holding', '']]);
@@ -68,7 +68,7 @@ test('the editor ignores long pointer presses and keeps short and keyboard activ
     assert.deepEqual(changes, [[undefined, '']]);
 
     gesture.down(event, 1);
-    advance(400);
+    advance(220);
     gesture.up(event);
     gesture.click({ detail: 1 }, 1);
     gesture.click({ detail: 0 }, 2);
