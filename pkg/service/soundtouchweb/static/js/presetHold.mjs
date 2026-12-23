@@ -1,5 +1,4 @@
 export const PRESET_HOLD_INTENT_MS = 300;
-export const PRESET_HOLD_FILL_MS = 1100;
 export const PRESET_HOLD_MOVE_PX = 12;
 
 export const alreadySavedMessage = slot => `Already saved in preset ${slot}.`;
@@ -77,13 +76,17 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
                     onChange(null, alreadySavedMessage(slot));
                     return;
                 }
+                g.filling = true;
                 onChange({ slot, phase: 'holding', item: g.item, plan: g.plan });
-                timer = setTimeout(() => {
-                    if (!valid(g)) { cancelEvent(); return; }
-                    g.ready = true;
-                    onChange({ slot, phase: 'ready', item: g.item, plan: g.plan });
-                }, PRESET_HOLD_FILL_MS);
             }, PRESET_HOLD_INTENT_MS);
+        },
+        progressEnded(event) {
+            const g = gesture;
+            if (!g?.filling || g.readyAt !== undefined || event.currentTarget !== g.button || event.animationName !== 'preset-hold-fill' ||
+                event.target !== g.button.querySelector('.preset-hold-fill')) return;
+            if (!valid(g)) { cancelEvent(); return; }
+            g.readyAt = event.timeStamp;
+            onChange({ slot: g.slot, phase: 'ready', item: g.item, plan: g.plan });
         },
         move(event) {
             if (gesture?.id === event.pointerId && moved(event, gesture)) cancelEvent();
@@ -95,11 +98,13 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             const rect = g.button.getBoundingClientRect();
             const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
             const allowed = valid(g) && inside && !moved(event, g);
-            const preview = allowed && g.ready && previewIsVisible(g.button) ? g.plan : null;
+            // Same-tick events may share a timestamp even if the release came first.
+            const ready = allowed && event.timeStamp > g.readyAt && g.button.classList.contains('preset-hold-ready');
+            const preview = ready && previewIsVisible(g.button) ? g.plan : null;
             const alreadySaved = allowed && elapsed >= PRESET_HOLD_INTENT_MS && g.plan?.alreadySaved;
             cancel(alreadySaved ? alreadySavedMessage(g.slot) : '');
             if (!allowed || alreadySaved) return;
-            if (g.ready) onSave(g.slot, g.item, preview);
+            if (ready) onSave(g.slot, g.item, preview);
             else if (elapsed < PRESET_HOLD_INTENT_MS || (!g.snapshot.canHold && !g.snapshot.editorOpen)) onTap(g.slot);
             else if (g.snapshot.canHold) onChange(null, 'Saving cancelled.');
         },

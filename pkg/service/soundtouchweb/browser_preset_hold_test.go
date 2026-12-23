@@ -223,7 +223,7 @@ func TestPresetGridTapAndKeyboardUseSharedEditor(t *testing.T) {
 		bank.checkCalls(read),
 		chromedp.Focus(chromedp.CSS(`.preset-confirm`)),
 		chromedp.KeyEvent(kb.Enter),
-		chromedp.WaitVisible(chromedp.CSS(`.preset-outcome.confirmed`)),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-status').textContent === 'Preset 2 saved.'`),
 		bank.checkCalls(read, read, presetHoldRequest{method: http.MethodPost, slot: "2", name: "New station"}, read),
 	); err != nil {
 		t.Fatal(err)
@@ -314,13 +314,51 @@ func TestPresetHoldPreviewsAndCommitsTheNamedAction(t *testing.T) {
 				})()`),
 				bank.checkCalls(),
 				presetPointer(&point, chromedp.MouseReleased),
-				chromedp.WaitVisible(chromedp.CSS(`.preset-outcome.confirmed`)),
-				chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('.preset-outcome.confirmed').textContent === %q && window.plays.length === 0`, tc.outcome)),
+				chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('.preset-hold-status').textContent === %q && window.plays.length === 0`, tc.outcome)),
 				bank.checkCalls(read, read, presetHoldRequest{method: http.MethodPost, slot: strconv.Itoa(tc.slot), name: tc.item}, read),
 			); err != nil {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestPresetHoldSuccessExpiresWithoutShiftingLayout(t *testing.T) {
+	bank := &presetHoldBank{}
+	ctx := newHeadlessChromeContext(t)
+	var point presetPointerPoint
+	read := presetHoldRequest{method: http.MethodGet}
+
+	if err := chromedp.Do(ctx,
+		navigateFixture(presetHoldPage(t, bank)),
+		chromedp.WaitVisible(chromedp.CSS(`.presets-footer .preset-hold-hint`)),
+		chromedp.Evaluate[chromedp.Void](`{
+			const fixture = document.getElementById('fixture');
+			fixture.style.width = '320px';
+			fixture.insertAdjacentHTML('afterend', '<button type="button" id="next-control">Next</button>');
+			const positions = () => ['.preset-edit-control', '#next-control']
+				.map(selector => document.querySelector(selector).getBoundingClientRect().top);
+			const baseline = positions();
+			window.assertPresetFooterPosition = () => {
+				if (positions().some((top, index) => top !== baseline[index])) {
+					throw new Error('Preset feedback shifted a control');
+				}
+			};
+		}`),
+		locatePresetPointer(2, &point),
+		presetPointer(&point, chromedp.MousePressed),
+		chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
+		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
+		presetPointer(&point, chromedp.MouseReleased),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.presets-footer .preset-hold-status[role="status"]').textContent === 'Moved from preset 1 to 2.' &&
+			!document.querySelector('.preset-hold-hint, .preset-outcome')`, chromedp.WithPollingTimeout(4*time.Second)),
+		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
+		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-hint')?.textContent === 'Tap to play · hold to save current playback' &&
+			document.querySelector('.preset-hold-status').textContent === ''`, chromedp.WithPollingTimeout(7*time.Second)),
+		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
+		bank.checkCalls(read, read, presetHoldRequest{method: http.MethodPost, slot: "2", name: "Station A"}, read),
+	); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -338,12 +376,16 @@ func TestPresetHoldClippedReplacementRequiresConfirmation(t *testing.T) {
 		chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
 		chromedp.Poll[chromedp.Void](`(() => {
 			const name = document.querySelector('.preset-hold-name');
-			return name.scrollWidth > name.clientWidth;
+			const feedback = document.querySelector('.preset-hold-status');
+			return name.scrollWidth > name.clientWidth &&
+				feedback.textContent.includes('single line of a preset tile') &&
+				feedback.title === feedback.textContent;
 		})()`),
 		bank.checkCalls(),
 		presetPointer(&point, chromedp.MouseReleased),
 		chromedp.WaitVisible(chromedp.CSS(`.preset-confirm`)),
 		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-outcome').textContent.includes('single line of a preset tile') &&
+			!document.querySelector('.preset-hold-hint') &&
 			window.plays.length === 0`),
 		bank.checkCalls(read),
 		chromedp.Click(chromedp.CSS(`.preset-cancel`)),
@@ -391,8 +433,7 @@ func TestPresetHoldSavesOnlyAfterTwoFreshReads(t *testing.T) {
 			}
 			calls = append(calls, presetHoldRequest{method: http.MethodPost, slot: "2", name: "New station"}, read)
 			if err := chromedp.Do(ctx,
-				chromedp.WaitVisible(chromedp.CSS(`.preset-outcome.confirmed`)),
-				chromedp.Poll[chromedp.Void](`document.querySelector('.preset-outcome.confirmed').textContent.includes('Preset 2 saved.') &&
+				chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-status').textContent === 'Preset 2 saved.' &&
 					!document.querySelector('.preset-confirm') && window.plays.length === 0`),
 				bank.checkCalls(calls...),
 			); err != nil {

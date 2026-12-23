@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from '../api.js';
 import { SourceIcon } from '../sourceIcons.js';
@@ -13,6 +13,7 @@ import { usePresetTarget } from '../usePresetTarget.js';
 
 const html = htm.bind(h);
 const slotNumbers = [1, 2, 3, 4, 5, 6];
+const noticeDurationMs = 4500;
 
 function PresetSlot({ preset, active, command, busy, gesture, hold }) {
     const item = preset.ContentItem;
@@ -26,6 +27,7 @@ function PresetSlot({ preset, active, command, busy, gesture, hold }) {
                 onPointerDown=${event => gesture.down(event, Number(preset.ID))}
                 onPointerMove=${gesture.move} onPointerUp=${gesture.up}
                 onPointerCancel=${gesture.interrupted} onLostPointerCapture=${gesture.interrupted}
+                onAnimationEnd=${gesture.progressEnded}
                 onContextMenu=${event => event.preventDefault()} onDragStart=${event => event.preventDefault()}
                 onClick=${event => gesture.click(event, Number(preset.ID))}
                 onKeyDown=${event => { if (event.key === 'Escape') gesture.interrupted(); }}
@@ -95,7 +97,7 @@ function previewIsVisible(button) {
 export function Presets({ deviceId, physicalId, status, command, commandBusy = false, onSelect, onStatusReadback }) {
     const [editingSlot, setEditingSlot] = useState(null);
     const [hold, setHold] = useState(null);
-    const [notice, setNotice] = useState('');
+    const [notice, setNotice] = useState(null);
     const [saveState, setSaveState] = useState(null);
     const [saveNotice, setSaveNotice] = useState(null);
     const latest = useRef(null);
@@ -113,10 +115,14 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
     const playing = status?.nowPlaying?.ContentItem;
     const isActive = item => item && item.Source === playing?.Source && sameContentLocation(item.Source, item.Location, playing?.Location);
     const activeSlot = slotNumbers.find(id => isActive(byId[id]?.ContentItem));
+    const holdStatus = hold && `${hold.phase === 'ready' ? 'Release. ' : 'Keep holding. '}${hold.plan
+        ? confirmationMessage(hold.slot, hold.item, hold.plan) : `Check preset ${hold.slot}.`}`;
+    const footerStatus = saveState?.phase === 'checking' ? 'Checking presets…' : holdStatus || notice?.message;
 
     async function save(operation, approvedBank, from) {
         if (pending.current || !operation.target.isCurrent()) return;
         pending.current = true;
+        setNotice(null);
         setSaveNotice(null);
         setSaveState({ phase: 'checking' });
         try {
@@ -127,11 +133,12 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                 setSaveState({ phase: 'confirm', operation, confirmation: result.confirmation });
             } else if (result.alreadySaved) {
                 setSaveState(null);
-                setNotice(alreadySavedMessage(operation.slot));
+                setNotice({ message: alreadySavedMessage(operation.slot) });
             } else {
                 const message = result.movedFrom ? `Moved from preset ${result.movedFrom} to ${operation.slot}.`
                     : `Preset ${operation.slot} saved.`;
-                setSaveState({ phase: 'confirmed', message });
+                setSaveState(null);
+                setNotice({ message });
                 setSaveNotice(result.notice ?? null);
             }
         } catch (error) {
@@ -153,8 +160,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
             canHold: latest.current.canHold && !pending.current }),
         onChange: (next, message = '') => {
             setHold(next);
-            setNotice(next ? `${next.phase === 'ready' ? 'Release. ' : 'Keep holding. '}${next.plan
-                ? confirmationMessage(next.slot, next.item, next.plan) : `Check preset ${next.slot}.`}` : message);
+            setNotice(message ? { message } : null);
         },
         previewIsVisible,
         onTap: slot => {
@@ -176,16 +182,28 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
         },
     }), []);
     useLayoutEffect(() => {
+        gesture.cancel();
         pending.current = false;
+        setNotice(null);
         setSaveState(null);
         setSaveNotice(null);
         setEditingSlot(null);
-    }, [owner]);
+    }, [gesture, owner]);
     useLayoutEffect(() => gesture.attach(), [gesture]);
     useLayoutEffect(() => { gesture.check(); }, [gesture, owner, identity, busy, editorOpen]);
     useLayoutEffect(() => {
         if (saveState?.phase === 'confirm') confirmationText.current?.focus();
     }, [saveState]);
+    useEffect(() => {
+        if (!notice) return;
+        const timer = setTimeout(() => setNotice(previous => previous === notice ? null : previous), noticeDurationMs);
+        return () => clearTimeout(timer);
+    }, [notice]);
+
+    function cancelConfirmation() {
+        setSaveState(null);
+        setNotice({ message: 'Saving cancelled.' });
+    }
 
     function edit() {
         gesture.cancel();
@@ -206,13 +224,15 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                     gesture=${gesture} hold=${hold?.slot === id ? hold : null} />`)}
             </div>
             <div class="presets-footer">
-                ${current && !editorOpen && html`<p class="preset-hold-hint">Tap to play · hold to save current playback</p>`}
+                <div class="preset-footer-feedback">
+                    ${!footerStatus && current && !busy && !editorOpen && html`<p class="preset-hold-hint">Tap to play · hold to save current playback</p>`}
+                    <p class="preset-hold-status" role="status" title=${holdStatus || null}>${footerStatus}</p>
+                </div>
                 <button type="button" class="preset-edit-control" aria-label="Edit presets" aria-expanded=${editorOpen ? 'true' : 'false'}
                     disabled=${busy} onClick=${edit}>Edit</button>
             </div>
-            <p class="preset-hold-status" role="status">${notice}</p>
             ${saveState?.phase === 'confirm' && html`<div class="preset-outcome"
-                onKeyDown=${event => { if (event.key === 'Escape') setSaveState(null); }}>
+                onKeyDown=${event => { if (event.key === 'Escape') cancelConfirmation(); }}>
                 <p role="status" tabIndex="-1" ref=${confirmationText}>
                     ${confirmationMessage(saveState.operation.slot, saveState.operation.item, saveState.confirmation)}</p>
                 ${saveState.confirmation.duplicates.length > 1
@@ -223,10 +243,8 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                     : html`<button type="button" class="btn-secondary preset-confirm" disabled=${commandBusy}
                         onClick=${() => save(saveState.operation, saveState.confirmation.bank)}>
                         ${planLabel(saveState.operation.slot, saveState.confirmation)}</button>`}
-                <button type="button" class="btn-secondary preset-cancel" onClick=${() => setSaveState(null)}>Cancel</button>
+                <button type="button" class="btn-secondary preset-cancel" onClick=${cancelConfirmation}>Cancel</button>
             </div>`}
-            ${saveState?.phase === 'checking' && html`<p class="preset-outcome" role="status">Checking presets…</p>`}
-            ${saveState?.phase === 'confirmed' && html`<p class="preset-outcome confirmed" role="status">${saveState.message}</p>`}
             ${saveState?.phase === 'error' && html`<p class="settings-error" role="alert">${saveState.message}</p>`}
             ${saveNotice && html`<p class="preset-notice" role="status">${saveNotice}</p>`}
             ${editorOpen && html`<div class="preset-editor">
