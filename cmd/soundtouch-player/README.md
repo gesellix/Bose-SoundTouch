@@ -378,3 +378,20 @@ The first successful change creates `saved.json` with private file permissions a
 The Raspberry Pi installer sets `DATA_DIR` to the private systemd state directory at `/var/lib/soundtouch-player` (or the configured service name). A custom directory needs write access under `ProtectSystem=strict`. Uninstalling preserves the state directory for reinstall or backup.
 
 The player API exposes `GET /api/control/saved`, `POST /api/control/saved` with a tagged replay item (`source` and `location` are required), and `DELETE /api/control/saved/{id}`. Without a configured data directory, standalone GET returns `available: false` and an empty entries list, and mutations return HTTP 503. Duplicate additions return the existing entry and its stable ID. A full library returns HTTP 409 for new items.
+
+## Optional curated catalog
+
+`--catalog-file` supplies a read-only JSON catalog to the standalone player, including players without a data directory. The embedded service uses `--player-catalog-file`. Both accept `PLAYER_CATALOG_FILE`.
+
+The file uses version 1 and the existing catalog entry fields. Each entry requires a source and a replay location. The reader accepts up to 8 MiB of UTF-8 JSON.
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "source": "TUNEIN", "location": "s12345", "name": "Example station" }
+  ]
+}
+```
+
+The preset picker lists configured entries first. When both catalogs contain the same item, the entire configured entry takes precedence. Include optional fields such as `container_art` if you want the picker to use them. Saved, the learned catalog, and the configured file have separate storage. Opening the picker rereads the file. A missing, malformed, or unsupported configured file produces an error in the picker.

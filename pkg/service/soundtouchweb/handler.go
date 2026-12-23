@@ -158,11 +158,14 @@ type WebApp struct {
 	// CatalogEntries, when set, returns the service's catalog of preset and
 	// source entries seen so far (issue 754), newest sighting first. The
 	// embedded build wires it to the service datastore; standalone
-	// soundtouch-player leaves it nil, which the player surfaces as "no
-	// catalog here" rather than as an empty one.
+	// soundtouch-player leaves it nil, but may supply a configured file.
+	// With neither source the UI reports an unavailable catalog.
 	CatalogEntries func() []catalog.Entry
 
-	// Saved is explicit household-owned state, separate from learned catalog
+	// catalogFile is an optional read-only curated source, wired at startup.
+	catalogFile string
+
+	// Saved is explicit household-owned state, separate from catalog
 	// entries and physical preset slots. Composition supplies one owner per file.
 	Saved SavedStore
 
