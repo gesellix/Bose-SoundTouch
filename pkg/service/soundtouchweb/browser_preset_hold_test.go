@@ -230,6 +230,35 @@ func TestPresetGridTapAndKeyboardUseSharedEditor(t *testing.T) {
 	}
 }
 
+func TestPresetGridIgnoresLongPressWhileEditorIsOpen(t *testing.T) {
+	bank := &presetHoldBank{}
+	ctx := newHeadlessChromeContext(t)
+	var point presetPointerPoint
+	if err := chromedp.Do(ctx,
+		navigateFixture(presetHoldPage(t, bank)),
+		chromedp.WaitVisible(chromedp.CSS(`.preset-hold-hint`)),
+		chromedp.Click(chromedp.CSS(presetSlotSelector(2))),
+		chromedp.WaitVisible(chromedp.CSS(`.preset-editor`)),
+		chromedp.Poll[chromedp.Void](`!document.querySelector('.preset-hold-hint')`),
+		locatePresetPointer(3, &point),
+		presetPointer(&point, chromedp.MousePressed),
+		chromedp.Sleep(600*time.Millisecond),
+		chromedp.Poll[chromedp.Void](`!document.querySelector('.preset-holding, .preset-hold-ready')`),
+		presetPointer(&point, chromedp.MouseReleased),
+		chromedp.Poll[chromedp.Void](`window.plays.length === 0 &&
+			document.querySelector('select[aria-label="Preset to edit"]').value === '2'`),
+		bank.checkCalls(),
+		chromedp.Click(chromedp.CSS(presetSlotSelector(1))),
+		chromedp.Focus(chromedp.CSS(presetSlotSelector(3))),
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.Poll[chromedp.Void](`window.plays.join(',') === '1,3'`),
+		chromedp.Click(chromedp.CSS(`.preset-edit-control`)),
+		chromedp.WaitVisible(chromedp.CSS(`.preset-hold-hint`)),
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPresetHoldPreviewsAndCommitsTheNamedAction(t *testing.T) {
 	for _, tc := range []struct {
 		name, preview, item, outcome string

@@ -150,6 +150,12 @@ function duplicateSlots(item, bank, ...excluded) {
     return bank.flatMap((entry, slot) => !excluded.includes(slot) && samePresetIdentity(item, entry) ? [slot] : []);
 }
 
+// Firmware can empty another copy when storing an item. Finding different
+// content in the slot is a concurrent edit, not firmware deduplication.
+function sameOrDeduplicated(reference, bank, slot, duplicates) {
+    return samePreset(reference[slot], bank[slot]) || (duplicates.includes(slot) && reference[slot] && !bank[slot]);
+}
+
 function slotList(slots) {
     const names = slots.length === 1 ? `preset ${slots[0]}`
         : `presets ${slots.slice(0, -1).join(', ')} and ${slots.at(-1)}`;
@@ -186,11 +192,8 @@ export async function movePreset({ from, to, source, destination, isCurrent, ...
 
 async function moveInBank({ before, from, to, item, isCurrent, waitForBank, write }) {
     const needsWrite = !samePreset(item, before[to], true);
-    // The store can empty other copies. A different item appearing in any
-    // of those slots is a concurrent change, not firmware deduplication.
     const duplicates = needsWrite ? duplicateSlots(item, before, from, to) : [];
-    const unchanged = (reference, bank, slot) => samePreset(reference[slot], bank[slot]) ||
-        (duplicates.includes(slot) && reference[slot] && !bank[slot]);
+    const unchanged = (reference, bank, slot) => sameOrDeduplicated(reference, bank, slot, duplicates);
     const saveError = needsWrite ? await write(to, item) : null;
     const saved = await waitForBank(bank => samePreset(item, bank[to], true) &&
         before.every((_, slot) => slot === to || unchanged(before, bank, slot) || (slot === from && !bank[slot])));
@@ -211,7 +214,15 @@ async function moveInBank({ before, from, to, item, isCurrent, waitForBank, writ
 }
 
 function gridSavePlan(slot, item, bank) {
-    return { bank, duplicates: duplicateSlots(item, bank, slot), alreadySaved: samePreset(item, bank[slot], true) };
+    const copies = duplicateSlots(item, bank, slot);
+    const targetHoldsItem = samePresetIdentity(item, bank[slot]);
+    const alreadySaved = samePreset(item, bank[slot], true);
+    return {
+        bank,
+        duplicates: targetHoldsItem ? [] : copies,
+        copiesAtRisk: targetHoldsItem && !alreadySaved ? copies : [],
+        alreadySaved,
+    };
 }
 
 // The gesture previews cached status. A fresh, checked bank still gates writes.
@@ -253,9 +264,9 @@ export async function saveGridPreset({ slot, content, previewBank, approvedBank,
 
         const writeError = await write(slot, item);
         const confirmed = await waitForBank(bank => samePreset(item, bank[slot], true) &&
-            before.every((entry, index) => index === slot || samePreset(entry, bank[index])));
+            before.every((_, index) => index === slot || sameOrDeduplicated(before, bank, index, plan.copiesAtRisk)));
         if (!confirmed) throw unverified('Preset change unverified. Check the speaker before trying again.', writeError);
-        return {};
+        return { notice: duplicateNotice(item, plan.copiesAtRisk, confirmed) };
     });
 }
 

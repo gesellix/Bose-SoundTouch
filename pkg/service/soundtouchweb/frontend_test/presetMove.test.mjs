@@ -257,6 +257,54 @@ test('a released hold clears the intended source only after the destination is v
     assert.deepEqual(calls, ['read', 'read', 'write 3', 'read', 'clear 1', 'read']);
 });
 
+for (const firmwareClearsCopy of [false, true]) {
+    test(`a hold updates the selected copy in place when firmware ${firmwareClearsCopy ? 'clears' : 'keeps'} another copy`, async () => {
+        const old = { ...source, ItemName: 'Kitchen', ContainerArt: 'https://example.com/old.png' };
+        const current = { ...source, ContainerArt: 'https://example.com/new.png' };
+        const bank = [preset(1, old), preset(3, old)];
+        const afterStore = [preset(1, current), ...(firmwareClearsCopy ? [] : [preset(3, old)])];
+        const { options, calls } = setup({ before: bank, afterStore, afterDelete: [preset(1, old)] });
+        const store = options.api.storePresetContent;
+        const writes = [];
+        options.api.storePresetContent = (deviceId, slot, item, request) => {
+            writes.push([slot, item.itemName, item.containerArt]);
+            return store(deviceId, slot, item, request);
+        };
+        const plan = previewGridSave(1, current, { Preset: bank });
+        const result = await saveGridPreset({ ...options, from: undefined, slot: 1, content: current, previewBank: plan.bank });
+
+        assert.deepEqual(calls, ['read', 'read', 'write 1', 'read']);
+        assert.deepEqual(writes, [[1, current.ItemName, current.ContainerArt]]);
+        assert.deepEqual(plan.duplicates, []);
+        assert.deepEqual(plan.copiesAtRisk, [3]);
+        assert.equal(result.movedFrom, undefined);
+        assert.match(result.notice, firmwareClearsCopy ? /Preset 3 held the same content and no longer holds/ : /Preset 3 also holds/);
+    });
+}
+
+test('an unchanged selected copy leaves all presets alone', async () => {
+    const bank = [preset(1), preset(3)];
+    const { options, calls } = setup({ before: bank });
+    const plan = previewGridSave(1, source, { Preset: bank });
+    const result = await saveGridPreset({ ...options, from: undefined, slot: 1, content: source, previewBank: plan.bank });
+
+    assert.deepEqual(result, { alreadySaved: true });
+    assert.deepEqual(plan.copiesAtRisk, []);
+    assert.deepEqual(calls, ['read']);
+});
+
+test('updating the selected copy does not accept replacement of another copy as firmware deduplication', async () => {
+    const old = preset(1, { ...source, ItemName: 'Kitchen' });
+    const copy = preset(3, old.ContentItem);
+    const other = preset(3, { ...source, Location: 's98765' });
+    const bank = [old, copy];
+    const { options, calls } = setup({ before: bank, afterStore: [preset(1), other], afterDelete: [old] });
+    const plan = previewGridSave(1, source, { Preset: bank });
+
+    await assert.rejects(saveGridPreset({ ...options, from: undefined, slot: 1, content: source, previewBank: plan.bank }), /change unverified/);
+    assert.deepEqual(calls, ['read', 'read', 'write 1', 'read', 'read', 'read']);
+});
+
 test('a mismatched preview requires another authorization and makes no write', async () => {
     const { options, calls } = setup({ before: [preset(2), replacement] });
     const result = await saveGridPreset({ ...options, slot: 3, content: source, previewBank: preview(preset(1)) });

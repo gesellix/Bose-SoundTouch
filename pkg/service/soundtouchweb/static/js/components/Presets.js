@@ -62,7 +62,11 @@ function planLabel(slot, plan) {
 
 function replacement(slot, plan) {
     const previous = plan?.bank[slot];
-    return previous && !plan.alreadySaved ? `Replaces “${previous.itemName || 'Unnamed station'}”` : '';
+    const replaced = previous && !plan.alreadySaved ? `Replaces “${previous.itemName || 'Unnamed station'}”` : '';
+    const copies = plan?.copiesAtRisk ?? [];
+    if (!copies.length) return replaced;
+    const warning = `Speaker may empty preset${copies.length === 1 ? '' : 's'} ${copies.join(', ')}`;
+    return replaced ? `${replaced} · ${warning}` : warning;
 }
 
 function confirmationMessage(slot, item, plan) {
@@ -105,6 +109,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
     const account = current?.SourceAccount === current?.Source ? '' : current?.SourceAccount || '';
     const identity = current ? JSON.stringify([current.Source, account, canonicalLocation(current.Source, current.Location)]) : '';
     const busy = commandBusy || ['checking', 'confirm'].includes(saveState?.phase);
+    const editorOpen = editingSlot !== null;
     const playing = status?.nowPlaying?.ContentItem;
     const isActive = item => item && item.Source === playing?.Source && sameContentLocation(item.Source, item.Location, playing?.Location);
     const activeSlot = slotNumbers.find(id => isActive(byId[id]?.ContentItem));
@@ -139,7 +144,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
 
     latest.current = { owner, current, identity, byId, deviceId, onSelect, target, save,
         preview: slot => previewGridSave(slot, current, status?.presets),
-        canTap: !busy, canHold: !!current && !busy && editingSlot === null };
+        canTap: !busy, canHold: !!current && !busy && !editorOpen, editorOpen };
     const gesture = useMemo(() => createPresetHoldGesture({
         getSnapshot: () => ({ ...latest.current, canTap: latest.current.canTap && !pending.current,
             canHold: latest.current.canHold && !pending.current }),
@@ -174,7 +179,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
         setEditingSlot(null);
     }, [owner]);
     useLayoutEffect(() => gesture.attach(), [gesture]);
-    useLayoutEffect(() => { gesture.check(); }, [gesture, owner, identity, busy, editingSlot]);
+    useLayoutEffect(() => { gesture.check(); }, [gesture, owner, identity, busy, editorOpen]);
     useLayoutEffect(() => {
         if (saveState?.phase === 'confirm') confirmationText.current?.focus();
     }, [saveState]);
@@ -182,7 +187,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
     function edit() {
         gesture.cancel();
         setSaveState(null);
-        setEditingSlot(editingSlot === null ? activeSlot || 1 : null);
+        setEditingSlot(editorOpen ? null : activeSlot || 1);
     }
 
     return html`
@@ -198,8 +203,8 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
                     gesture=${gesture} hold=${hold?.slot === id ? hold : null} />`)}
             </div>
             <div class="presets-footer">
-                ${current && html`<p class="preset-hold-hint">Tap to play · hold to save current playback</p>`}
-                <button type="button" class="preset-edit-control" aria-label="Edit presets" aria-expanded=${editingSlot !== null ? 'true' : 'false'}
+                ${current && !editorOpen && html`<p class="preset-hold-hint">Tap to play · hold to save current playback</p>`}
+                <button type="button" class="preset-edit-control" aria-label="Edit presets" aria-expanded=${editorOpen ? 'true' : 'false'}
                     disabled=${busy} onClick=${edit}>Edit</button>
             </div>
             <p class="preset-hold-status" role="status">${notice}</p>
@@ -221,7 +226,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
             ${saveState?.phase === 'confirmed' && html`<p class="preset-outcome confirmed" role="status">${saveState.message}</p>`}
             ${saveState?.phase === 'error' && html`<p class="settings-error" role="alert">${saveState.message}</p>`}
             ${saveNotice && html`<p class="preset-notice" role="status">${saveNotice}</p>`}
-            ${editingSlot !== null && html`<div class="preset-editor">
+            ${editorOpen && html`<div class="preset-editor">
                 <label class="preset-editor-choice">Preset
                     <select aria-label="Preset to edit" value=${editingSlot} disabled=${busy}
                         onChange=${event => { setSaveState(null); setEditingSlot(Number(event.currentTarget.value)); }}>

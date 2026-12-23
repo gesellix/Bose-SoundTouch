@@ -1,4 +1,4 @@
-export const PRESET_HOLD_INTENT_MS = 160;
+export const PRESET_HOLD_INTENT_MS = 500;
 export const PRESET_HOLD_FILL_MS = 1100;
 export const PRESET_HOLD_MOVE_PX = 12;
 
@@ -24,7 +24,8 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
     function valid(g) {
         const latest = getSnapshot();
         return gesture === g && latest.canTap && visible(g.button) && latest.owner === g.snapshot.owner &&
-            latest.identity === g.snapshot.identity && (!g.snapshot.canHold || latest.canHold);
+            latest.identity === g.snapshot.identity && latest.editorOpen === g.snapshot.editorOpen &&
+            (!g.snapshot.canHold || latest.canHold);
     }
     const cancelEvent = () => cancel('Saving cancelled.');
     const pointerDown = event => {
@@ -92,8 +93,8 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             cancel();
             if (!allowed) return;
             if (g.ready) onSave(g.slot, g.item, preview);
-            else if (elapsed < PRESET_HOLD_INTENT_MS || !g.snapshot.canHold) onTap(g.slot);
-            else onChange(null, 'Saving cancelled.');
+            else if (elapsed < PRESET_HOLD_INTENT_MS || (!g.snapshot.canHold && !g.snapshot.editorOpen)) onTap(g.slot);
+            else if (g.snapshot.canHold) onChange(null, 'Saving cancelled.');
         },
         click(event, slot) {
             // Browser pointer clicks follow our pointerup action. detail=0
