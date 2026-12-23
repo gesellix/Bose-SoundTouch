@@ -2,7 +2,10 @@ package soundtouchweb
 
 import (
 	"log"
+	"net/url"
 	"strings"
+
+	"github.com/gesellix/bose-soundtouch/pkg/models"
 )
 
 // sanitizeLog strips newline characters from s to prevent log-injection
@@ -28,14 +31,54 @@ func sanitizeLog(s string) string {
 // live in the service datastore, not in the ContentItem sent on /select. It is
 // logged as-is so multi-account sources can be debugged.
 func logPlaybackRequest(action, deviceID, source, sourceAccount, location, itemName string) {
+	location = strings.TrimSpace(location)
+	stream, wrapped := models.StationStreamURL(location)
+	title := strings.TrimSpace(itemName)
+
+	// Play URL uses the original URL as the title when a name was not supplied.
+	if title == location || title == stream || strings.Contains(title, "://") || strings.HasPrefix(title, "//") {
+		itemName = ""
+	}
+
+	if wrapped {
+		location = stream
+	}
+
+	expectsStream := wrapped || strings.EqualFold(source, models.OrionLocalInternetRadioSource) || strings.EqualFold(source, "URL")
+
 	log.Printf("[play] %s device=%q source=%q sourceAccount=%q location=%q itemName=%q",
 		sanitizeLog(action),
 		sanitizeLog(deviceID),
 		sanitizeLog(source),
 		sanitizeLog(sourceAccount),
-		sanitizeLog(location),
+		sanitizeLog(playbackLogLocation(location, expectsStream)),
 		sanitizeLog(itemName),
 	)
+}
+
+func playbackLogLocation(location string, expectsStream bool) string {
+	if location == "" {
+		return ""
+	}
+
+	target, err := url.Parse(location)
+	if err != nil || models.IsOrionStationLocation(location) || strings.Contains(target.Path, models.PlaybackAdapterPath) {
+		return "[redacted]"
+	}
+
+	if target.Hostname() != "" && (target.Scheme == "http" || target.Scheme == "https" || target.Scheme == "") {
+		// A stream URL can carry credentials or a signature even in its path.
+		origin := url.URL{Scheme: target.Scheme, Host: target.Host}
+		return origin.String()
+	}
+
+	if expectsStream || target.IsAbs() || target.Host != "" {
+		return "[redacted]"
+	}
+
+	// Keep speaker-native identifiers, such as a TuneIn station path, without
+	// their query or fragment. Those parts can contain credentials as well.
+	return target.EscapedPath()
 }
 
 // isErrorSource reports whether a now_playing source value indicates the
