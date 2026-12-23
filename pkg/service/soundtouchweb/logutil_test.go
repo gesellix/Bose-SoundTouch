@@ -2,9 +2,13 @@ package soundtouchweb
 
 import (
 	"bytes"
+	"encoding/base64"
 	"log"
 	"strings"
 	"testing"
+
+	"github.com/gesellix/bose-soundtouch/pkg/models"
+	"github.com/gesellix/bose-soundtouch/pkg/service/bmx"
 )
 
 func TestIsErrorSource(t *testing.T) {
@@ -103,7 +107,7 @@ func TestLogPlaybackRequest(t *testing.T) {
 
 func TestLogPlaybackRequest_SanitizesNewlines(t *testing.T) {
 	out := captureLog(t, func() {
-		logPlaybackRequest("device-play", "DEVICEID01", "TUNEIN", "", "http://evil/\nINJECTED line", "Station")
+		logPlaybackRequest("device-play", "DEVICEID01", "TUNEIN", "", "station", "Station\nINJECTED line")
 	})
 
 	if strings.Contains(out, "\nINJECTED") {
@@ -111,6 +115,51 @@ func TestLogPlaybackRequest_SanitizesNewlines(t *testing.T) {
 	}
 	if !strings.Contains(out, `\nINJECTED`) {
 		t.Errorf("expected escaped newline in output, got %q", out)
+	}
+}
+
+func TestLogPlaybackRequestRedactsStreamURLs(t *testing.T) {
+	stream := "https://private-user:private-password@radio.example:8443/path-secret/live?sig=query-secret#fragment-secret"
+	orion := bmx.BuildOrionLocation("Station", "https://art.example/?key=art-secret", stream)
+	tests := []struct {
+		name     string
+		source   string
+		location string
+		title    string
+		want     string
+	}{
+		{"direct URL", "URL", stream, stream, "https://radio.example:8443"},
+		{"relative Orion", models.OrionLocalInternetRadioSource, orion, stream, "https://radio.example:8443"},
+		{"absolute Orion", models.OrionLocalInternetRadioSource, "https://bmx.example" + models.OrionBasePath + orion, "Station", "https://radio.example:8443"},
+		{"old playback adapter", models.OrionLocalInternetRadioSource, "https://bmx.example" + models.PlaybackAdapterPath +
+			base64.RawURLEncoding.EncodeToString([]byte(stream)), "Station", "https://radio.example:8443"},
+		{"invalid Orion", models.OrionLocalInternetRadioSource, "/station?data=invalid-payload", "/station?data=invalid-payload", "[redacted]"},
+		{"invalid URL", "URL", "https://private-user:private-password@[invalid/stream", "Station", "[redacted]"},
+		{"relative stream URL", "URL", "/path-secret/live", "Station", "[redacted]"},
+		{"native station ID", "TUNEIN", "/v1/playback/station/s1234?sig=query-secret#fragment-secret", "Station", "/v1/playback/station/s1234"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := captureLog(t, func() {
+				logPlaybackRequest("device-play", "DEVICEID01", tt.source, "", tt.location, tt.title)
+			})
+
+			if want := `location="` + tt.want + `"`; !strings.Contains(out, want) {
+				t.Errorf("log output %q missing %q", out, want)
+			}
+			for _, secret := range []string{
+				"private-user", "private-password", "path-secret", "query-secret", "fragment-secret",
+				"art-secret", "data=", models.PlaybackAdapterPath, "bmx.example",
+			} {
+				if strings.Contains(out, secret) {
+					t.Errorf("playback log contains %q: %q", secret, out)
+				}
+			}
+			if tt.title == "Station" && !strings.Contains(out, `itemName="Station"`) {
+				t.Errorf("playback log lost the station name: %q", out)
+			}
+		})
 	}
 }
 
