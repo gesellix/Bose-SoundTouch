@@ -3,9 +3,11 @@ package soundtouchweb
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,51 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/models"
 	"github.com/gesellix/bose-soundtouch/pkg/service/soundtouchweb/webtypes"
 )
+
+func TestBalanceReadLogging(t *testing.T) {
+	const unavailable = `<balance><balanceAvailable>false</balanceAvailable></balance>`
+	const available = `<balance><balanceAvailable>true</balanceAvailable><balanceMin>-7</balanceMin><balanceMax>7</balanceMax></balance>`
+	tests := []struct {
+		name      string
+		level     slog.Level
+		responses []string
+		wantLog   string
+		wantCount int
+	}{
+		{"availability at default level", slog.LevelInfo, []string{unavailable, available}, "", 0},
+		{"unavailable at debug level", slog.LevelDebug, []string{unavailable, unavailable}, "", 0},
+		{"newly available at debug level", slog.LevelDebug, []string{unavailable, available, available, unavailable, available}, "balance available", 2},
+		{"read failure at default level", slog.LevelInfo, []string{""}, "balance read failed", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			previousLevel := slog.SetLogLoggerLevel(tt.level)
+			t.Cleanup(func() { slog.SetLogLoggerLevel(previousLevel) })
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				response := tt.responses[requests.Add(1)-1]
+				if response == "" {
+					http.Error(w, "speaker unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				_, _ = fmt.Fprint(w, response)
+			}))
+			t.Cleanup(server.Close)
+			app := NewWebApp()
+			conn := webtypes.NewDeviceConnection(client.NewClientFromHost(server.URL), &models.DeviceInfo{Type: "SoundTouch 10"})
+			t.Cleanup(conn.Close)
+
+			out := captureLog(t, func() {
+				for range tt.responses {
+					app.readBalanceOnce("test-device", conn)
+				}
+			})
+			if strings.Count(out, "\n") != tt.wantCount || (tt.wantCount != 0 && strings.Count(out, tt.wantLog) != tt.wantCount) {
+				t.Errorf("want %d lines matching %q, got %q", tt.wantCount, tt.wantLog, out)
+			}
+		})
+	}
+}
 
 func TestBalanceReadDoesNotOverwriteWriteEcho(t *testing.T) {
 	started := make(chan struct{})

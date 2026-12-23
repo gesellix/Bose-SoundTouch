@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -435,9 +436,10 @@ func (app *WebApp) readBalanceOnce(deviceID string, conn *webtypes.DeviceConnect
 		balance = nil
 	}
 
-	changed := false
+	var changed, newlyAvailable bool
 
 	if !conn.CompleteFieldPoll(webtypes.FieldBalance, generation, func(status *webtypes.DeviceStatus) {
+		newlyAvailable = balance != nil && (status.Balance == nil || !status.Balance.Available)
 		changed = !reflect.DeepEqual(status.Balance, balance)
 		status.Balance = balance
 
@@ -448,15 +450,10 @@ func (app *WebApp) readBalanceOnce(deviceID string, conn *webtypes.DeviceConnect
 		return
 	}
 
-	if !reading.Available {
-		// Log the whole answer, not just the fact of it: the range and target
-		// reported alongside are the evidence for why it is unavailable.
-		if conn.MarkBalanceUnavailable() {
-			log.Printf("Speaker %s: balance reported unavailable (range %d..%d, default %d, target %d, actual %d)",
-				sanitizeLog(deviceID), reading.Min, reading.Max, reading.Default, reading.Target, reading.Actual)
-		}
-	} else {
-		conn.MarkBalanceAvailable()
+	if newlyAvailable {
+		slog.Debug("speaker: balance available",
+			"device", sanitizeLog(deviceID), "min", reading.Min, "max", reading.Max,
+			"default", reading.Default, "target", reading.Target, "actual", reading.Actual)
 	}
 
 	app.queueBroadcastIfChanged(changed)
