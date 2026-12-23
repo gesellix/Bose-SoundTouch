@@ -13,12 +13,19 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
     const pointers = new Set();
     const visible = button => button.isConnected && !button.closest('[hidden], [inert]') && button.getClientRects().length > 0;
     const moved = (event, g) => Math.hypot(event.clientX - g.x, event.clientY - g.y) > PRESET_HOLD_MOVE_PX;
+    const readyRendered = g => g.button.classList.contains('preset-hold-ready');
+    function inside(button, x, y) {
+        const rect = button.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
     function cancel(message = '') {
         if (!gesture) return;
         const previous = gesture;
         gesture = null;
         clearTimeout(timer);
         timer = null;
+        if (previous.commitFrame !== undefined) win.cancelAnimationFrame(previous.commitFrame);
         onChange(null, message);
         try { if (previous.button.hasPointerCapture(previous.id)) previous.button.releasePointerCapture(previous.id); } catch (_) { /* Already released. */ }
     }
@@ -29,11 +36,20 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             (!g.snapshot.canHold || latest.canHold);
     }
     const cancelEvent = () => cancel('Saving cancelled.');
+    function commit(g) {
+        const preview = previewIsVisible(g.button) ? g.plan : null;
+        cancel();
+        onSave(g.slot, g.item, preview);
+    }
+
     const pointerDown = event => {
         pointers.add(event.pointerId);
         if (pointers.size > 1 || event.isPrimary === false) cancelEvent();
     };
-    const pointerEnd = event => pointers.delete(event.pointerId);
+    const pointerEnd = event => {
+        pointers.delete(event.pointerId);
+        if (gesture?.id === event.pointerId) gesture.released = true;
+    };
     const leave = () => { pointers.clear(); cancelEvent(); };
     const visibility = () => { if (doc.hidden) leave(); };
     const methods = {
@@ -66,6 +82,7 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             const snapshot = getSnapshot();
             if (event.button !== 0 || event.isPrimary === false || pointers.size > 1 || !snapshot.canTap || !visible(event.currentTarget)) return;
             const g = gesture = { id: event.pointerId, button: event.currentTarget, slot, x: event.clientX, y: event.clientY,
+                lastX: event.clientX, lastY: event.clientY,
                 started: win.performance.now(), snapshot, item: snapshot.current ? { ...snapshot.current } : null,
                 plan: snapshot.canHold ? snapshot.preview(slot) : null };
             try { g.button.setPointerCapture(g.id); } catch (_) { cancel(); return; }
@@ -87,25 +104,36 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             if (!valid(g)) { cancelEvent(); return; }
             g.readyAt = event.timeStamp;
             onChange({ slot: g.slot, phase: 'ready', item: g.item, plan: g.plan });
+            // Give the ready tile a frame to paint and queued pointer events
+            // a chance to cancel before committing a still-held gesture.
+            g.commitFrame = win.requestAnimationFrame(() => {
+                if (gesture !== g) return;
+                g.commitFrame = win.requestAnimationFrame(() => {
+                    if (gesture !== g) return;
+                    if (g.released || !valid(g) || !readyRendered(g) || !inside(g.button, g.lastX, g.lastY)) { cancelEvent(); return; }
+                    commit(g);
+                });
+            });
         },
         move(event) {
-            if (gesture?.id === event.pointerId && moved(event, gesture)) cancelEvent();
+            const g = gesture;
+            if (g?.id !== event.pointerId) return;
+            // Mouse chords can release the primary button without pointerup.
+            if (moved(event, g) || (event.pointerType === 'mouse' && !(event.buttons & 1))) { cancelEvent(); return; }
+            g.lastX = event.clientX;
+            g.lastY = event.clientY;
         },
         up(event) {
             const g = gesture;
             if (!g || g.id !== event.pointerId) return;
             const elapsed = win.performance.now() - g.started;
-            const rect = g.button.getBoundingClientRect();
-            const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
-            const allowed = valid(g) && inside && !moved(event, g);
+            const allowed = valid(g) && inside(g.button, event.clientX, event.clientY) && !moved(event, g);
             // Same-tick events may share a timestamp even if the release came first.
-            const ready = allowed && event.timeStamp > g.readyAt && g.button.classList.contains('preset-hold-ready');
-            const preview = ready && previewIsVisible(g.button) ? g.plan : null;
+            if (allowed && event.timeStamp > g.readyAt && readyRendered(g)) { commit(g); return; }
             const alreadySaved = allowed && elapsed >= PRESET_HOLD_INTENT_MS && g.plan?.alreadySaved;
             cancel(alreadySaved ? alreadySavedMessage(g.slot) : '');
             if (!allowed || alreadySaved) return;
-            if (ready) onSave(g.slot, g.item, preview);
-            else if (elapsed < PRESET_HOLD_INTENT_MS || (!g.snapshot.canHold && !g.snapshot.editorOpen)) onTap(g.slot);
+            if (elapsed < PRESET_HOLD_INTENT_MS || (!g.snapshot.canHold && !g.snapshot.editorOpen)) onTap(g.slot);
             else if (g.snapshot.canHold) onChange(null, 'Saving cancelled.');
         },
         click(event, slot) {

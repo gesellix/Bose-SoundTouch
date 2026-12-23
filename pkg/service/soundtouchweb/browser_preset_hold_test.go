@@ -52,6 +52,7 @@ showPresets();
 
 const holdStationA = `{"ID":1,"ContentItem":{"Source":"TUNEIN","Location":"s10001","ItemName":"Station A"}}`
 const holdStationB = `{"ID":3,"ContentItem":{"Source":"TUNEIN","Location":"s10003","ItemName":"Station B"}}`
+const presetHoldInProgress = `.preset-slot.preset-holding:not(.preset-hold-ready)`
 
 type presetHoldRequest struct {
 	method, slot, name string
@@ -283,7 +284,7 @@ func TestPresetHoldAlreadySavedUsesTheGestureStatus(t *testing.T) {
 	}
 }
 
-func TestPresetHoldPreviewsAndCommitsTheNamedAction(t *testing.T) {
+func TestPresetHoldPreviewsAndCommitsTheNamedActionWhilePressed(t *testing.T) {
 	for _, tc := range []struct {
 		name, preview, item, outcome string
 		slot                         int
@@ -301,21 +302,28 @@ func TestPresetHoldPreviewsAndCommitsTheNamedAction(t *testing.T) {
 			ctx := newHeadlessChromeContext(t)
 			var point presetPointerPoint
 			read := presetHoldRequest{method: http.MethodGet}
+			calls := []presetHoldRequest{read, read, {method: http.MethodPost, slot: strconv.Itoa(tc.slot), name: tc.item}, read}
+			outcomeVisible := func() chromedp.Action[chromedp.Void] {
+				return chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('.preset-hold-status').textContent === %q &&
+					!document.querySelector('.preset-outcome, .preset-editor') && window.plays.length === 0`, tc.outcome))
+			}
 			if err := chromedp.Do(ctx,
 				navigateFixture(presetHoldPage(t, bank)),
 				chromedp.WaitVisible(chromedp.CSS(presetSlotSelector(tc.slot))),
 				chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`if (%t) window.changePlayback();`, tc.change)),
 				locatePresetPointer(tc.slot, &point),
 				presetPointer(&point, chromedp.MousePressed),
-				chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
+				chromedp.WaitVisible(chromedp.CSS(presetHoldInProgress)),
 				chromedp.Poll[chromedp.Void](`(() => {
 					const text = document.querySelector('.preset-hold-status').textContent;
 					return window.plays.length === 0 && `+tc.preview+`;
 				})()`),
 				bank.checkCalls(),
+				outcomeVisible(),
+				bank.checkCalls(calls...),
 				presetPointer(&point, chromedp.MouseReleased),
-				chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('.preset-hold-status').textContent === %q && window.plays.length === 0`, tc.outcome)),
-				bank.checkCalls(read, read, presetHoldRequest{method: http.MethodPost, slot: strconv.Itoa(tc.slot), name: tc.item}, read),
+				outcomeVisible(),
+				bank.checkCalls(calls...),
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -347,12 +355,12 @@ func TestPresetHoldSuccessExpiresWithoutShiftingLayout(t *testing.T) {
 		}`),
 		locatePresetPointer(2, &point),
 		presetPointer(&point, chromedp.MousePressed),
-		chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
+		chromedp.WaitVisible(chromedp.CSS(presetHoldInProgress)),
 		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
-		presetPointer(&point, chromedp.MouseReleased),
 		chromedp.Poll[chromedp.Void](`document.querySelector('.presets-footer .preset-hold-status[role="status"]').textContent === 'Moved from preset 1 to 2.' &&
 			!document.querySelector('.preset-hold-hint, .preset-outcome')`, chromedp.WithPollingTimeout(4*time.Second)),
 		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
+		presetPointer(&point, chromedp.MouseReleased),
 		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-hint')?.textContent === 'Tap to play · hold to save current playback' &&
 			document.querySelector('.preset-hold-status').textContent === ''`, chromedp.WithPollingTimeout(7*time.Second)),
 		chromedp.Evaluate[chromedp.Void](`window.assertPresetFooterPosition()`),
@@ -367,26 +375,30 @@ func TestPresetHoldClippedReplacementRequiresConfirmation(t *testing.T) {
 	ctx := newHeadlessChromeContext(t)
 	var point presetPointerPoint
 	read := presetHoldRequest{method: http.MethodGet}
+	confirmationVisible := func() chromedp.Action[chromedp.Void] {
+		return chromedp.Poll[chromedp.Void](`document.querySelector('.preset-confirm')?.getClientRects().length > 0 &&
+			document.querySelector('.preset-outcome').textContent.includes('single line of a preset tile') &&
+			!document.querySelector('.preset-hold-hint') && window.plays.length === 0`)
+	}
 
 	if err := chromedp.Do(ctx,
 		navigateFixture(presetHoldPage(t, bank)),
 		chromedp.WaitVisible(chromedp.CSS(presetSlotSelector(3))),
 		locatePresetPointer(3, &point),
 		presetPointer(&point, chromedp.MousePressed),
-		chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
+		chromedp.WaitVisible(chromedp.CSS(presetHoldInProgress)),
 		chromedp.Poll[chromedp.Void](`(() => {
 			const name = document.querySelector('.preset-hold-name');
 			const feedback = document.querySelector('.preset-hold-status');
-			return name.scrollWidth > name.clientWidth &&
+			return name && name.scrollWidth > name.clientWidth &&
 				feedback.textContent.includes('single line of a preset tile') &&
 				feedback.title === feedback.textContent;
 		})()`),
 		bank.checkCalls(),
+		confirmationVisible(),
+		bank.checkCalls(read),
 		presetPointer(&point, chromedp.MouseReleased),
-		chromedp.WaitVisible(chromedp.CSS(`.preset-confirm`)),
-		chromedp.Poll[chromedp.Void](`document.querySelector('.preset-outcome').textContent.includes('single line of a preset tile') &&
-			!document.querySelector('.preset-hold-hint') &&
-			window.plays.length === 0`),
+		confirmationVisible(),
 		bank.checkCalls(read),
 		chromedp.Click(chromedp.CSS(`.preset-cancel`)),
 		bank.checkCalls(read),
@@ -405,39 +417,40 @@ func TestPresetHoldSavesOnlyAfterTwoFreshReads(t *testing.T) {
 			ctx := newHeadlessChromeContext(t)
 			var point presetPointerPoint
 			read := presetHoldRequest{method: http.MethodGet}
+			store := presetHoldRequest{method: http.MethodPost, slot: "2", name: "New station"}
+			saved := `document.querySelector('.preset-hold-status').textContent === 'Preset 2 saved.' &&
+				!document.querySelector('.preset-confirm') && window.plays.length === 0`
+			outcome := saved
+			calls := []presetHoldRequest{read, read, store, read}
+			if tc.drift {
+				outcome = `document.querySelector('.preset-confirm')?.getClientRects().length > 0 &&
+					document.querySelector('.preset-outcome').textContent.includes('External station') && window.plays.length === 0`
+				calls = []presetHoldRequest{read, read}
+			}
 			if err := chromedp.Do(ctx,
 				navigateFixture(presetHoldPage(t, bank)),
 				chromedp.WaitVisible(chromedp.CSS(presetSlotSelector(2))),
 				chromedp.Evaluate[chromedp.Void](`window.changePlayback()`),
 				locatePresetPointer(2, &point),
 				presetPointer(&point, chromedp.MousePressed),
-				chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-hold-ready`)),
+				chromedp.WaitVisible(chromedp.CSS(presetHoldInProgress)),
 				bank.checkCalls(),
+				chromedp.Poll[chromedp.Void](outcome),
+				bank.checkCalls(calls...),
 				presetPointer(&point, chromedp.MouseReleased),
+				chromedp.Poll[chromedp.Void](outcome),
+				bank.checkCalls(calls...),
 			); err != nil {
 				t.Fatal(err)
 			}
 			if tc.drift {
 				if err := chromedp.Do(ctx,
-					chromedp.WaitVisible(chromedp.CSS(`.preset-confirm`)),
-					chromedp.Poll[chromedp.Void](`document.querySelector('.preset-outcome').textContent.includes('External station')`),
-					bank.checkCalls(read, read),
 					chromedp.Click(chromedp.CSS(`.preset-confirm`)),
+					chromedp.Poll[chromedp.Void](saved),
+					bank.checkCalls(read, read, read, store, read),
 				); err != nil {
 					t.Fatal(err)
 				}
-			}
-			calls := []presetHoldRequest{read, read}
-			if tc.drift {
-				calls = append(calls, read)
-			}
-			calls = append(calls, presetHoldRequest{method: http.MethodPost, slot: "2", name: "New station"}, read)
-			if err := chromedp.Do(ctx,
-				chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-status').textContent === 'Preset 2 saved.' &&
-					!document.querySelector('.preset-confirm') && window.plays.length === 0`),
-				bank.checkCalls(calls...),
-			); err != nil {
-				t.Fatal(err)
 			}
 		})
 	}
@@ -464,7 +477,7 @@ func TestPresetHoldCancellationAndTargetFences(t *testing.T) {
 				chromedp.WaitVisible(chromedp.CSS(presetSlotSelector(3))),
 				locatePresetPointer(3, &point),
 				presetPointer(&point, chromedp.MousePressed),
-				chromedp.WaitVisible(chromedp.CSS(`.preset-slot.preset-holding`)),
+				chromedp.WaitVisible(chromedp.CSS(presetHoldInProgress)),
 			); err != nil {
 				t.Fatal(err)
 			}

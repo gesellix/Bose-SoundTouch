@@ -115,7 +115,7 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
     const playing = status?.nowPlaying?.ContentItem;
     const isActive = item => item && item.Source === playing?.Source && sameContentLocation(item.Source, item.Location, playing?.Location);
     const activeSlot = slotNumbers.find(id => isActive(byId[id]?.ContentItem));
-    const holdStatus = hold && `${hold.phase === 'ready' ? 'Release. ' : 'Keep holding. '}${hold.plan
+    const holdStatus = hold && `${hold.phase === 'ready' ? 'Finishing. ' : 'Keep holding. '}${hold.plan
         ? confirmationMessage(hold.slot, hold.item, hold.plan) : `Check preset ${hold.slot}.`}`;
     const footerStatus = saveState?.phase === 'checking' ? 'Checking presets…' : holdStatus || notice?.message;
 
