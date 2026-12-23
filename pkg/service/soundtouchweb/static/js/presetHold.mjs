@@ -2,6 +2,8 @@ export const PRESET_HOLD_INTENT_MS = 500;
 export const PRESET_HOLD_FILL_MS = 1100;
 export const PRESET_HOLD_MOVE_PX = 12;
 
+export const alreadySavedMessage = slot => `Already saved in preset ${slot}.`;
+
 // Pointer activation is handled here; native keyboard/assistive clicks stay
 // with the button. No pointerdown preventDefault: vertical scrolling is native.
 export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, previewIsVisible,
@@ -71,6 +73,10 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             if (!snapshot.canHold) return;
             timer = setTimeout(() => {
                 if (!valid(g)) { cancelEvent(); return; }
+                if (g.plan?.alreadySaved) {
+                    onChange(null, alreadySavedMessage(slot));
+                    return;
+                }
                 onChange({ slot, phase: 'holding', item: g.item, plan: g.plan });
                 timer = setTimeout(() => {
                     if (!valid(g)) { cancelEvent(); return; }
@@ -90,8 +96,9 @@ export function createPresetHoldGesture({ getSnapshot, onChange, onTap, onSave, 
             const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
             const allowed = valid(g) && inside && !moved(event, g);
             const preview = allowed && g.ready && previewIsVisible(g.button) ? g.plan : null;
-            cancel();
-            if (!allowed) return;
+            const alreadySaved = allowed && elapsed >= PRESET_HOLD_INTENT_MS && g.plan?.alreadySaved;
+            cancel(alreadySaved ? alreadySavedMessage(g.slot) : '');
+            if (!allowed || alreadySaved) return;
             if (g.ready) onSave(g.slot, g.item, preview);
             else if (elapsed < PRESET_HOLD_INTENT_MS || (!g.snapshot.canHold && !g.snapshot.editorOpen)) onTap(g.slot);
             else if (g.snapshot.canHold) onChange(null, 'Saving cancelled.');

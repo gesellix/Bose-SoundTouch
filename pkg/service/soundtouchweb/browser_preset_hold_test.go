@@ -259,6 +259,30 @@ func TestPresetGridIgnoresLongPressWhileEditorIsOpen(t *testing.T) {
 	}
 }
 
+func TestPresetHoldAlreadySavedUsesTheGestureStatus(t *testing.T) {
+	bank := &presetHoldBank{}
+	ctx := newHeadlessChromeContext(t)
+	var point presetPointerPoint
+	statusVisible := func() chromedp.Action[chromedp.Void] {
+		return chromedp.Poll[chromedp.Void](`document.querySelector('.preset-hold-status').textContent === 'Already saved in preset 1.' &&
+			!document.querySelector('.preset-holding, .preset-hold-ready, .preset-outcome') &&
+			window.plays.length === 0`, chromedp.WithPollingTimeout(4*time.Second))
+	}
+	if err := chromedp.Do(ctx,
+		navigateFixture(presetHoldPage(t, bank)),
+		chromedp.WaitVisible(chromedp.CSS(presetSlotSelector(1)+`[aria-pressed="true"]`)),
+		locatePresetPointer(1, &point),
+		presetPointer(&point, chromedp.MousePressed),
+		statusVisible(),
+		bank.checkCalls(),
+		presetPointer(&point, chromedp.MouseReleased),
+		statusVisible(),
+		bank.checkCalls(),
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPresetHoldPreviewsAndCommitsTheNamedAction(t *testing.T) {
 	for _, tc := range []struct {
 		name, preview, item, outcome string

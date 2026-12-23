@@ -8,7 +8,7 @@ import { CatalogPicker } from './CatalogPicker.js';
 import { StoredPresets } from './StoredPresets.js';
 import { canonicalLocation, sameContentLocation } from '../contentLocation.mjs';
 import { currentPresetContent, previewGridSave, saveGridPreset } from '../presetMove.mjs';
-import { createPresetHoldGesture } from '../presetHold.mjs';
+import { alreadySavedMessage, createPresetHoldGesture } from '../presetHold.mjs';
 import { usePresetTarget } from '../usePresetTarget.js';
 
 const html = htm.bind(h);
@@ -125,9 +125,12 @@ export function Presets({ deviceId, physicalId, status, command, commandBusy = f
             if (!operation.target.isCurrent()) return;
             if (result.confirmation) {
                 setSaveState({ phase: 'confirm', operation, confirmation: result.confirmation });
+            } else if (result.alreadySaved) {
+                setSaveState(null);
+                setNotice(alreadySavedMessage(operation.slot));
             } else {
                 const message = result.movedFrom ? `Moved from preset ${result.movedFrom} to ${operation.slot}.`
-                    : result.alreadySaved ? `Already saved in preset ${operation.slot}.` : `Preset ${operation.slot} saved.`;
+                    : `Preset ${operation.slot} saved.`;
                 setSaveState({ phase: 'confirmed', message });
                 setSaveNotice(result.notice ?? null);
             }
