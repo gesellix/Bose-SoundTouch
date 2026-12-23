@@ -49,9 +49,9 @@ export function Saved({ saved, status, command, commandBusy = false, onPlay }) {
             ${available === false && html`<p class="saved-note">Saved storage is unavailable on this player.</p>`}
             ${available === true && html`<${Capacity} usage=${usage} largeEntries=${largeEntries} />`}
             ${!loading && !readError && available === true && entries.length === 0 && html`
-                <p class="saved-empty">No saved items yet.${!currentItem && ' You can save an item from Recents.'}</p>`}
-            <${SaveToLibrary} item=${currentItem} saved=${saved} primary=${true}
-                actionLabel="Save what’s playing" showError=${false} />
+                <p class="saved-empty">No saved items yet.${!currentItem && ' You can save an item from Recents.'}</p>
+                <${SaveToLibrary} item=${currentItem} saved=${saved} primary=${true}
+                    actionLabel="Save what’s playing" showError=${false} />`}
             ${(entries.length > 6 || query) && html`<input type="search" class="saved-filter"
                 aria-label="Filter saved items" placeholder="Filter saved items" value=${query}
                 onInput=${event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); }} />`}

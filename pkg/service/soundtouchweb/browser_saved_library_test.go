@@ -149,6 +149,7 @@ func TestSavedLibraryTabsAndSpeakerNavigation(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`.saved-section .save-to-library .btn-primary`)),
 		chromedp.WaitVisible(chromedp.CSS(`.saved-play[aria-label="Play Kitchen radio"]`)),
 		wait(`document.querySelector('.now-playing .save-to-library button')?.textContent.trim() === 'Saved to library' &&
+			!document.querySelector('.saved-section .save-to-library') &&
 			document.querySelector('.recents-section .save-to-library button')?.disabled === false`),
 	)
 	run("save one recent item without speaker writes",
