@@ -2656,6 +2656,9 @@ func RemoveSourceFromAccount(ds *datastore.DataStore, account, sourceID string) 
 	return nil
 }
 
+// sourceIDPrefix marks the IDs AfterTouch generates for account sources.
+const sourceIDPrefix = "SRC_"
+
 // sourceIDFor returns the ID of an account's source at a provider. It is
 // derived from its identity, so registering the same source again (which
 // happens for Spotify whenever a speaker boots) keeps the ID. A new ID each
@@ -2665,7 +2668,7 @@ func RemoveSourceFromAccount(ds *datastore.DataStore, account, sourceID string) 
 func sourceIDFor(account, providerID, username string) string {
 	sum := sha256.Sum256([]byte(account + "\x00" + providerID + "\x00" + username))
 
-	return "SRC_" + hex.EncodeToString(sum[:8])
+	return sourceIDPrefix + hex.EncodeToString(sum[:8])
 }
 
 // AddSource adds a new music source to the account and returns its source ID.

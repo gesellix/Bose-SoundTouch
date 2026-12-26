@@ -139,6 +139,17 @@ func TestPrimeDeviceWithSpotify_RegistersMargeSource(t *testing.T) {
 		t.Fatalf("precondition failed: SPOTIFY source already present before priming")
 	}
 
+	// A preset naming a source ID of an earlier boot (issue 924).
+	if err := ds.SavePresets(accountID, deviceID, []models.ServicePreset{{
+		ServiceContentItem: models.ServiceContentItem{
+			Name: "Playlist", Source: constants.ProviderSpotify, SourceID: "SRC_0000000000000001",
+			Location: "/playback/container/c3BvdGlmeTpwbGF5bGlzdDoxMjM=", Type: "tracklisturl",
+		},
+		ButtonNumber: "1",
+	}}); err != nil {
+		t.Fatalf("SavePresets: %v", err)
+	}
+
 	// Pass host:port so the ZeroConf push hits our test server instead of the
 	// hard-coded :8200 fallback. The IP→account lookup strips the port before
 	// matching against devInfo.IPAddress.
@@ -147,6 +158,17 @@ func TestPrimeDeviceWithSpotify_RegistersMargeSource(t *testing.T) {
 	sources, err = ds.GetConfiguredSources(accountID, deviceID)
 	if err != nil {
 		t.Fatalf("GetConfiguredSources after priming: %v", err)
+	}
+
+	presets, err := ds.GetPresets(accountID, deviceID)
+	if err != nil || len(presets) != 1 {
+		t.Fatalf("presets after priming = %+v, err = %v", presets, err)
+	}
+
+	for _, src := range sources {
+		if src.SourceKeyType == constants.ProviderSpotify && presets[0].SourceID != src.ID {
+			t.Errorf("preset still names source %q after priming, want %q", presets[0].SourceID, src.ID)
+		}
 	}
 
 	if !hasSpotifySource(sources) {
