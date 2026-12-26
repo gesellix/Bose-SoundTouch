@@ -1847,6 +1847,10 @@ func (s *Server) registerSpotifySourceForDevice(deviceIP string, accounts []spot
 		registered = true
 	}
 
+	if registered {
+		marge.RepairSpotifySourceIDs(s.ds, accountID)
+	}
+
 	// Tell the speaker its sources list changed so it re-fetches from marge.
 	// Without this its on-device Sources.xml stays stale until something else
 	// triggers a sync — which leaves storePreset failing with
