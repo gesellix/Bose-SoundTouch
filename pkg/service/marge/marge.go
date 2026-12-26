@@ -4,7 +4,7 @@ package marge
 
 import (
 	"bytes"
-	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
 	"fmt"
@@ -474,7 +474,7 @@ func findMatchingSourceForPreset(sources []models.ConfiguredSource, p models.Ser
 	if p.SourceID != "" {
 		for j := range sources {
 			if sources[j].ID == p.SourceID {
-				return &sources[j]
+				return preferAccountSource(sources, &sources[j], p.SourceAccount)
 			}
 		}
 	}
@@ -484,7 +484,7 @@ func findMatchingSourceForPreset(sources []models.ConfiguredSource, p models.Ser
 		s := &sources[j]
 		if (s.SourceKey.Type == p.Source || s.SourceKeyType == p.Source) &&
 			sourceAccountMatchesClaim(*s, p.Source, p.SourceAccount) {
-			return s
+			return preferAccountSource(sources, s, p.SourceAccount)
 		}
 	}
 
@@ -523,13 +523,14 @@ func RecentsToXML(ds *datastore.DataStore, account, deviceID string) ([]byte, er
 		}
 
 		if matchingSrc != nil {
+			matchingSrc = preferAccountSource(sources, matchingSrc, r.SourceAccount)
 			PrepareConfiguredSource(matchingSrc)
 		} else if r.Source != "" {
 			// Try to find by Source and SourceAccount if SourceID didn't match
 			for j := range sources {
 				if sources[j].SourceKeyType == r.Source &&
 					sourceAccountMatchesClaim(sources[j], r.Source, r.SourceAccount) {
-					matchingSrc = &sources[j]
+					matchingSrc = preferAccountSource(sources, &sources[j], r.SourceAccount)
 					PrepareConfiguredSource(matchingSrc)
 
 					break
@@ -1007,7 +1008,7 @@ func mapPresetsToFullResponse(presets []models.ServicePreset, sources []models.C
 		if p.SourceID != "" {
 			for j := range sources {
 				if sources[j].ID == p.SourceID && sourceTypeCompatible(p.Source, sources[j].SourceKeyType) {
-					copySource := sources[j]
+					copySource := *preferAccountSource(sources, &sources[j], p.SourceAccount)
 					PrepareConfiguredSource(&copySource)
 					matchedSource = &copySource
 
@@ -1026,7 +1027,7 @@ func mapPresetsToFullResponse(presets []models.ServicePreset, sources []models.C
 			for j := range sources {
 				s := sources[j]
 				if s.SourceKeyType == p.Source && sourceAccountMatchesClaim(s, p.Source, p.SourceAccount) {
-					copySource := s
+					copySource := *preferAccountSource(sources, &sources[j], p.SourceAccount)
 					PrepareConfiguredSource(&copySource)
 					matchedSource = &copySource
 
@@ -1137,7 +1138,7 @@ func findMatchingSourceForRecent(r *models.ServiceRecent, sources []models.Confi
 	if r.SourceID != "" {
 		for j := range sources {
 			if sources[j].ID == r.SourceID && sourceTypeCompatible(r.Source, sources[j].SourceKeyType) {
-				copySource := sources[j]
+				copySource := *preferAccountSource(sources, &sources[j], r.SourceAccount)
 				PrepareConfiguredSource(&copySource)
 
 				return &copySource
@@ -1153,7 +1154,7 @@ func findMatchingSourceForRecent(r *models.ServiceRecent, sources []models.Confi
 	for j := range sources {
 		s := sources[j]
 		if s.SourceKeyType == r.Source && sourceAccountMatchesClaim(s, r.Source, r.SourceAccount) {
-			copySource := s
+			copySource := *preferAccountSource(sources, &sources[j], r.SourceAccount)
 			PrepareConfiguredSource(&copySource)
 
 			return &copySource
@@ -1455,6 +1456,67 @@ func isAccountlessPlaceholder(s *models.ConfiguredSource) bool {
 	return false
 }
 
+// soleAccountSource returns the one usable source of the given type whose
+// account fits the claim, or nil when there is none or more than one. With
+// several candidates (two media servers, say) any pick would be a guess.
+func soleAccountSource(sources []models.ConfiguredSource, sourceType, account string) *models.ConfiguredSource {
+	var found *models.ConfiguredSource
+
+	for i := range sources {
+		s := &sources[i]
+		if s.SourceKeyType != sourceType || s.SourceKeyAccount == "" || !sourceAccountMatchesClaim(*s, sourceType, account) {
+			continue
+		}
+
+		if found != nil {
+			return nil
+		}
+
+		found = s
+	}
+
+	return found
+}
+
+// preferAccountSource swaps an accountless placeholder for the usable source
+// of the same provider, if there is exactly one. Older versions stored such
+// placeholders when a speaker reported an outdated source ID; a preset bound
+// to one was served without account and credential and failed with
+// INVALID_SOURCE (issue 924). Without a usable source, src is returned as is:
+// serving the placeholder keeps the speaker's preset slot filled.
+func preferAccountSource(sources []models.ConfiguredSource, src *models.ConfiguredSource, account string) *models.ConfiguredSource {
+	if !isAccountlessPlaceholder(src) {
+		return src
+	}
+
+	if usable := soleAccountSource(sources, src.SourceKeyType, account); usable != nil {
+		return usable
+	}
+
+	return src
+}
+
+// currentSourceForOutdatedID finds the source a speaker means when it reports
+// an ID that src (the match by ID, may be nil) doesn't resolve to a usable
+// source. A speaker keeps the IDs of its last sync, so it can lag behind the
+// datastore. Only Spotify is recognised by location: "c3BvdGlme" is the
+// base64 of "spotify". Returns nil when there is nothing better than src.
+func currentSourceForOutdatedID(sources []models.ConfiguredSource, src *models.ConfiguredSource, location string) *models.ConfiguredSource {
+	if src != nil {
+		if usable := preferAccountSource(sources, src, ""); usable != src {
+			return usable
+		}
+
+		return nil
+	}
+
+	if strings.HasPrefix(location, "/playback/") && strings.Contains(location, "c3BvdGlme") {
+		return soleAccountSource(sources, constants.ProviderSpotify, "")
+	}
+
+	return nil
+}
+
 func getAccountSources(ds *datastore.DataStore, account string, deviceIDs []string) []models.FullResponseSource {
 	var sources []models.ConfiguredSource
 
@@ -1714,8 +1776,16 @@ func findConfiguredSource(sources []models.ConfiguredSource, sourceID string) *m
 	return nil
 }
 
-func resolvePresetSource(ds *datastore.DataStore, account, device string, sources []models.ConfiguredSource, sourceID string, presetNumber int) (*models.ConfiguredSource, []models.ConfiguredSource) {
-	if src := findConfiguredSource(sources, sourceID); src != nil {
+func resolvePresetSource(ds *datastore.DataStore, account, device string, sources []models.ConfiguredSource, sourceID, location string, presetNumber int) (*models.ConfiguredSource, []models.ConfiguredSource) {
+	src := findConfiguredSource(sources, sourceID)
+	if current := currentSourceForOutdatedID(sources, src, location); current != nil {
+		log.Printf("[Marge] UpdatePreset(preset=%d): speaker reported outdated source id=%s, using the current %s source id=%s",
+			presetNumber, sanitizeLog(sourceID), sanitizeLog(current.SourceKeyType), sanitizeLog(current.ID))
+
+		return current, sources
+	}
+
+	if src != nil {
 		return src, sources
 	}
 
@@ -1792,7 +1862,7 @@ func UpdatePreset(ds *datastore.DataStore, account, device string, presetNumber 
 		newPresetElem.Name = newPresetElem.Username
 	}
 
-	matchingSrc, sources := resolvePresetSource(ds, account, device, sources, newPresetElem.SourceID, presetNumber)
+	matchingSrc, sources := resolvePresetSource(ds, account, device, sources, newPresetElem.SourceID, newPresetElem.Location, presetNumber)
 	if matchingSrc == nil {
 		log.Printf("[Marge] UpdatePreset(preset=%d): rejecting — source id=%q is neither in configured sources nor a canonical built-in we can auto-add. The speaker's long-press will appear to succeed locally but the preset will not survive a /full sync",
 			presetNumber, sanitizeLog(newPresetElem.SourceID))
@@ -2035,6 +2105,13 @@ func AddRecent(ds *datastore.DataStore, account, device string, sourceXML []byte
 
 func learnSource(ds *datastore.DataStore, account, device string, sources []models.ConfiguredSource, sourceID, location, sourceName, credentialValue, sourceProviderID, createdOn, updatedOn string) (*models.ConfiguredSource, bool) {
 	matchingSrc := findMatchingSource(sources, sourceID)
+
+	// Don't learn a source from an outdated ID: the entry would have neither
+	// account nor credential, and presets saved afterwards would bind to it.
+	if current := currentSourceForOutdatedID(sources, matchingSrc, location); current != nil {
+		return current, false
+	}
+
 	sourceLearned := false
 
 	if matchingSrc == nil {
@@ -2579,27 +2656,23 @@ func RemoveSourceFromAccount(ds *datastore.DataStore, account, sourceID string) 
 	return nil
 }
 
-// newSourceID returns a unique opaque source ID. SaveConfiguredSources dedups
-// by ID, so it must be collision-free even for sources created in the same
-// instant; it uses crypto/rand (64 bits) and falls back to a nanosecond
-// timestamp only if the RNG ever fails.
-func newSourceID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "SRC_" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	}
+// sourceIDFor returns the ID of an account's source at a provider. It is
+// derived from its identity, so registering the same source again (which
+// happens for Spotify whenever a speaker boots) keeps the ID. A new ID each
+// time left the other speakers of the account with an outdated one, because
+// only the booting speaker re-reads its sources (issue 924). Different sources
+// get different IDs, which SaveConfiguredSources needs as it dedups by ID.
+func sourceIDFor(account, providerID, username string) string {
+	sum := sha256.Sum256([]byte(account + "\x00" + providerID + "\x00" + username))
 
-	return "SRC_" + hex.EncodeToString(b[:])
+	return "SRC_" + hex.EncodeToString(sum[:8])
 }
 
-// AddSource adds a new music source to the account and returns the generated source ID.
+// AddSource adds a new music source to the account and returns its source ID.
 func AddSource(ds *datastore.DataStore, account, username, providerID, secret, secretType, sourceName string) (string, error) {
 	now := time.Now()
 	createdOn := FormatTime(now)
-	// SaveConfiguredSources dedups by ID, so IDs must be unique even when two
-	// sources are added in the same instant. Use a random ID rather than a
-	// timestamp (which can collide on coarse clocks or rapid calls).
-	sourceID := newSourceID()
+	sourceID := sourceIDFor(account, providerID, username)
 
 	// List accounts directly from the account directory to be sure we find them.
 	devicesDir := ds.AccountDevicesDir(account)
@@ -2649,6 +2722,14 @@ func AddSource(ds *datastore.DataStore, account, username, providerID, secret, s
 		// Read-mutate-write atomically against the persisted list, not a
 		// snapshot read before the loop body — see MutateConfiguredSources.
 		_, err := ds.MutateConfiguredSources(account, devID, func(sources []models.ConfiguredSource) ([]models.ConfiguredSource, error) {
+			// Drop Spotify and Amazon placeholders left by older versions
+			// (issue 924). Media servers are left alone, several can exist.
+			if newSrc.SourceKey.Type == constants.ProviderSpotify || newSrc.SourceKey.Type == constants.ProviderAmazon {
+				sources = slices.DeleteFunc(sources, func(s models.ConfiguredSource) bool {
+					return s.SourceKeyType == newSrc.SourceKey.Type && isAccountlessPlaceholder(&s)
+				})
+			}
+
 			// Update or append. Most providers are singletons (one account
 			// each), so the same provider replaces the existing entry.
 			// STORED_MUSIC is the exception: each DLNA media server is a
