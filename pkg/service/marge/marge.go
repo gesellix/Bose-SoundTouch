@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -2671,6 +2672,49 @@ func sourceIDFor(account, providerID, username string) string {
 	return sourceIDPrefix + hex.EncodeToString(sum[:8])
 }
 
+// RemoveUnlinkedSpotifySources removes the Spotify sources of accounts that
+// aren't linked (any more) from every device of the account, such as those left
+// from the Bose cloud. AfterTouch has no token for them, and an unusable source
+// can make the speaker reject its presets (issue 314). AddSource leaves the
+// sources of other Spotify accounts alone, so call this before registering the
+// linked ones. Files without such a source aren't written.
+func RemoveUnlinkedSpotifySources(ds *datastore.DataStore, account string, linkedUserIDs []string) {
+	entries, err := ds.ReadDirUnderBase(ds.AccountDevicesDir(account))
+	if os.IsNotExist(err) {
+		return // no devices yet
+	}
+
+	if err != nil {
+		log.Printf("[Marge] Removing unlinked Spotify sources: listing the devices of account %s failed: %s", sanitizeLog(account), sanitizeErr(err))
+		return
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		removed := 0
+
+		_, err := ds.MutateConfiguredSources(account, entry.Name(), func(sources []models.ConfiguredSource) ([]models.ConfiguredSource, error) {
+			kept := slices.DeleteFunc(slices.Clone(sources), func(s models.ConfiguredSource) bool {
+				return s.SourceKey.Type == constants.ProviderSpotify && !slices.Contains(linkedUserIDs, s.SourceKey.Account)
+			})
+			removed = len(sources) - len(kept)
+
+			return kept, repairResult(removed)
+		})
+
+		switch {
+		case errors.Is(err, errNothingToRepair):
+		case err != nil:
+			log.Printf("[Marge] Removing unlinked Spotify sources of device %s failed: %s", sanitizeLog(entry.Name()), sanitizeErr(err))
+		default:
+			log.Printf("[Marge] Removed %d Spotify source(s) without a linked account from device %s", removed, sanitizeLog(entry.Name()))
+		}
+	}
+}
+
 // AddSource adds a new music source to the account and returns its source ID.
 func AddSource(ds *datastore.DataStore, account, username, providerID, secret, secretType, sourceName string) (string, error) {
 	now := time.Now()
@@ -2735,23 +2779,26 @@ func AddSource(ds *datastore.DataStore, account, username, providerID, secret, s
 
 			// Update or append. Most providers are singletons (one account
 			// each), so the same provider replaces the existing entry.
-			// STORED_MUSIC is the exception: each DLNA media server is a
-			// separate account (username = "<UDN>/0"), so it must only
+			// STORED_MUSIC and Spotify are the exceptions: each DLNA media
+			// server is a separate account (username = "<UDN>/0"), and
+			// several Spotify accounts can be linked, so they must only
 			// replace when the account also matches. Otherwise registering
-			// a second media server overwrites the first, which then
-			// vanishes from /full + /sources and the speaker drops it
-			// (only one media server could ever stay registered).
+			// a second one overwrites the first, which then vanishes from
+			// /full + /sources, and the speaker drops it and its presets.
 			for i := range sources {
 				sameProvider := sources[i].SourceProviderID == providerID
-				if providerID == strconv.Itoa(constants.StoredMusicProviderID) {
-					// Match on the persisted account identity
-					// (SourceKey.Account), not Username, which does not
-					// round-trip through the datastore.
+
+				// Match on the persisted account identity
+				// (SourceKey.Account), not Username, which does not
+				// round-trip through the datastore.
+				switch providerID {
+				case strconv.Itoa(constants.StoredMusicProviderID):
 					sameProvider = sameProvider && sources[i].SourceKey.Account == username
+				case strconv.Itoa(constants.SpotifyProviderID):
+					sameProvider = sources[i].SourceKey.Type == constants.ProviderSpotify && sources[i].SourceKey.Account == username
 				}
 
-				if sameProvider ||
-					(providerID == strconv.Itoa(constants.SpotifyProviderID) && sources[i].SourceKey.Type == constants.ProviderSpotify) {
+				if sameProvider {
 					sources[i] = newSrc
 
 					return sources, nil

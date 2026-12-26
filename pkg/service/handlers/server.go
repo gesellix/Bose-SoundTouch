@@ -1812,6 +1812,15 @@ func (s *Server) PrimeDeviceWithSpotify(deviceIP string) {
 	}
 }
 
+func spotifyUserIDs(accounts []spotify.Account) []string {
+	ids := make([]string, 0, len(accounts))
+	for i := range accounts {
+		ids = append(ids, accounts[i].UserID)
+	}
+
+	return ids
+}
+
 // registerSpotifySourceForDevice writes a SPOTIFY ConfiguredSource into the marge
 // datastore under the device's currently-paired account. No-op (with a log
 // message) if the device can't be resolved to an account — falling back to
@@ -1828,6 +1837,8 @@ func (s *Server) registerSpotifySourceForDevice(deviceIP string, accounts []spot
 		log.Printf("[Spotify Watchdog] No paired account for %s yet — skipping marge source registration", sanitizeLog(deviceIP))
 		return
 	}
+
+	marge.RemoveUnlinkedSpotifySources(s.ds, accountID, spotifyUserIDs(accounts))
 
 	registered := false
 

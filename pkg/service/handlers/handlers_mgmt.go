@@ -281,6 +281,8 @@ func (s *Server) bridgeSpotifyToMarge(accountID string) {
 
 	// For now, we use the first account found or match by ID if possible.
 	// In this bridge, we'll ensure all linked Spotify accounts are registered in Marge.
+	marge.RemoveUnlinkedSpotifySources(s.ds, accountID, spotifyUserIDs(accounts))
+
 	for _, acc := range accounts {
 		log.Printf("[Spotify Bridge] Registering Spotify user %s in Marge for account %s", sanitizeLog(acc.UserID), sanitizeLog(accountID))
 

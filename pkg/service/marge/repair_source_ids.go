@@ -3,6 +3,7 @@ package marge
 import (
 	"errors"
 	"log"
+	"os"
 	"reflect"
 	"strings"
 
@@ -22,11 +23,15 @@ var errNothingToRepair = errors.New("nothing to repair")
 //
 // It changes nothing but the ID, and only if the entry resolves to the same
 // source before and after. An empty account stays empty on purpose: such an
-// entry follows the linked account, while one naming an account is dropped
-// from /full once a different account is linked. Files without an outdated ID
+// entry follows whichever account is linked, while one naming an account is
+// dropped from /full when that account isn't linked. Files without an outdated ID
 // aren't written.
 func RepairSpotifySourceIDs(ds *datastore.DataStore, account string) {
 	entries, err := ds.ReadDirUnderBase(ds.AccountDevicesDir(account))
+	if os.IsNotExist(err) {
+		return // no devices yet
+	}
+
 	if err != nil {
 		log.Printf("[Marge] Source ID repair: listing the devices of account %s failed: %s", sanitizeLog(account), sanitizeErr(err))
 		return

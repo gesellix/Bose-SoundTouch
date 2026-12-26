@@ -17,6 +17,7 @@ import (
 	"github.com/gesellix/bose-soundtouch/pkg/models"
 	"github.com/gesellix/bose-soundtouch/pkg/service/constants"
 	"github.com/gesellix/bose-soundtouch/pkg/service/datastore"
+	"github.com/gesellix/bose-soundtouch/pkg/service/marge"
 	"github.com/gesellix/bose-soundtouch/pkg/service/setup"
 	"github.com/gesellix/bose-soundtouch/pkg/service/spotify"
 )
@@ -150,6 +151,11 @@ func TestPrimeDeviceWithSpotify_RegistersMargeSource(t *testing.T) {
 		t.Fatalf("SavePresets: %v", err)
 	}
 
+	// A Spotify source of an account that isn't linked in AfterTouch.
+	if _, err := marge.AddSource(ds, accountID, "bose-cloud-user", "15", "dead-credential", "token_version_3", ""); err != nil {
+		t.Fatalf("AddSource: %v", err)
+	}
+
 	// Pass host:port so the ZeroConf push hits our test server instead of the
 	// hard-coded :8200 fallback. The IP→account lookup strips the port before
 	// matching against devInfo.IPAddress.
@@ -166,6 +172,10 @@ func TestPrimeDeviceWithSpotify_RegistersMargeSource(t *testing.T) {
 	}
 
 	for _, src := range sources {
+		if src.SourceKeyAccount == "bose-cloud-user" {
+			t.Errorf("the source of an unlinked Spotify account is still there after priming")
+		}
+
 		if src.SourceKeyType == constants.ProviderSpotify && presets[0].SourceID != src.ID {
 			t.Errorf("preset still names source %q after priming, want %q", presets[0].SourceID, src.ID)
 		}

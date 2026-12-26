@@ -112,6 +112,8 @@ func TestRepairSpotifySourceIDs_PresetSurvivesOtherAccount(t *testing.T) {
 	repairStore(t, ds, repairItem("1", constants.ProviderSpotify, i924StaleID, ""))
 	RepairSpotifySourceIDs(ds, i924Account)
 
+	RemoveUnlinkedSpotifySources(ds, i924Account, []string{"new-user"})
+
 	id, err := AddSource(ds, i924Account, "new-user", strconv.Itoa(constants.SpotifyProviderID), "new-handle", constants.CredentialTypeTokenV3, "")
 	if err != nil {
 		t.Fatal(err)
