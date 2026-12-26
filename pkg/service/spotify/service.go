@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -308,12 +310,9 @@ func (s *Service) GetFreshToken() (accessToken, username string, err error) {
 		return "", "", fmt.Errorf("no Spotify accounts linked")
 	}
 
-	// Get the first account
-	var account *Account
-	for _, a := range s.accounts {
-		account = a
-		break
-	}
+	// The first account in the order of GetAccounts, so that every call picks
+	// the same one: map iteration would pick a random one.
+	account := s.accounts[slices.Min(slices.Collect(maps.Keys(s.accounts)))]
 
 	s.mu.RUnlock()
 
@@ -346,6 +345,8 @@ func (s *Service) GetAccounts() []Account {
 			// AccessToken and RefreshToken deliberately omitted
 		})
 	}
+
+	slices.SortFunc(result, func(a, b Account) int { return strings.Compare(a.UserID, b.UserID) })
 
 	return result
 }

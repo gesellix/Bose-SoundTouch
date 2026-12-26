@@ -55,7 +55,22 @@ Authorization: Bearer {{token}}
         // INTERNET_RADIO (id=10002) is also excluded — it is a legacy stub
         // that AfterTouch no longer adds to new or existing devices. See
         // GetInitialSources() in pkg/service/datastore/datastore.go.
-        client.assert(sourceCount === 4, "Expected 4 cloud sources (LOCAL_INTERNET_RADIO, TUNEIN, RADIO_BROWSER, Spotify; AUX and INTERNET_RADIO are excluded) but got " + sourceCount);
+        // Two Spotify accounts were added before: one linked by
+        // spotify_registration.http, one through POST /source. Each keeps its
+        // own source; the second must not replace the first.
+        client.assert(sourceCount === 5, "Expected 5 cloud sources (LOCAL_INTERNET_RADIO, TUNEIN, RADIO_BROWSER, two Spotify accounts; AUX and INTERNET_RADIO are excluded) but got " + sourceCount);
+
+        var spotifyUsers = [];
+        var allSources = sources.getElementsByTagName("source");
+        for (var s = 0; s < allSources.length; s++) {
+            var provider = allSources[s].getElementsByTagName("sourceproviderid")[0];
+            if (provider && provider.textContent === "15") {
+                spotifyUsers.push(allSources[s].getElementsByTagName("username")[0].textContent);
+            }
+        }
+        spotifyUsers.sort();
+        var expectedUsers = [client.variables.environment.get("spotifyUserId"), "spotify-user-id"].sort();
+        client.assert(spotifyUsers.join() === expectedUsers.join(), "Expected Spotify sources of " + expectedUsers.join() + " but got " + spotifyUsers.join());
 
         // Explicit negative assertion: AUX must not appear in /full.
         var sourceList = sources.getElementsByTagName("source");

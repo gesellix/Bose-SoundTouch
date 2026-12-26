@@ -490,3 +490,25 @@ func TestGetFreshTokenNotExpired(t *testing.T) {
 		t.Errorf("expected user1, got %s", username)
 	}
 }
+
+// With several linked accounts every call must agree on the first one; map
+// iteration made it a random one per call.
+func TestAccountOrderIsStable(t *testing.T) {
+	svc := NewSpotifyService("id", "secret", "http://localhost/cb", t.TempDir())
+	for _, id := range []string{"user-c", "user-a", "user-d", "user-b"} {
+		svc.accounts[id] = &Account{UserID: id, AccessToken: "token-" + id, ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	}
+
+	for range 20 {
+		token, userID, err := svc.GetFreshToken()
+		if err != nil || userID != "user-a" || token != "token-user-a" {
+			t.Fatalf("GetFreshToken() = %q, %q, %v; want the token of user-a", token, userID, err)
+		}
+
+		for i, want := range []string{"user-a", "user-b", "user-c", "user-d"} {
+			if got := svc.GetAccounts()[i].UserID; got != want {
+				t.Fatalf("GetAccounts()[%d] = %q, want %q", i, got, want)
+			}
+		}
+	}
+}
