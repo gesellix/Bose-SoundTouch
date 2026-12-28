@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/chromedp/cdproto v0.162.3
-	github.com/chromedp/chromedp v0.24.8
+	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/chromedp v0.24.9
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/gopacket v1.1.19
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
